@@ -20,7 +20,7 @@ export function inboxView() {
   return h('div.view.page', { 'data-key': 'inbox', 'data-scroll': 'y' },
     h('div.page-head', h('h1', { tabindex: -1, 'data-focus': 'home' }, 'الوارد'), h('span.day-progress', count(items.length, 'item'))),
     h('form.search-box.capture', { onSubmit: submit },
-      icon('plus'), h('input', { type: 'text', maxlength: 200, placeholder: 'اكتب فكرة سريعة ثم اضغط Enter', 'aria-label': 'فكرة جديدة', 'data-focus': 'capture', dir: 'auto', autocomplete: 'off', enterkeyhint: 'done' }),
+      icon('plus'), h('input', { type: 'text', maxlength: 200, placeholder: 'اكتب فكرة سريعة…', 'aria-label': 'فكرة جديدة', 'data-focus': 'capture', dir: 'auto', autocomplete: 'off', enterkeyhint: 'done' }),
       h('button.btn.primary', { type: 'submit' }, 'إضافة')),
     !items.length
       ? h('div.empty', h('strong', 'الوارد فارغ'), h('p', 'اكتب هنا ما يخطر ببالك، ثم حدّد له يومًا عندما تكون مستعدًا.'))

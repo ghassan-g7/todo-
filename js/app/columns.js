@@ -2,7 +2,7 @@
 import { byRank, rankBetween } from '../core/rank.js';
 import { isLive, UserError } from '../core/schema.js';
 import { newId } from '../core/ids.js';
-import { columnsOf, lane, placeTask } from './tasks.js';
+import { columnsOf, placeTask } from './tasks.js';
 
 const nameOf = (value) => {
   const name = String(value ?? '').trim();
@@ -36,19 +36,6 @@ export function shiftColumn(t, id, step) {
   const rest = columns.filter((c) => c.id !== id);
   t.patch('columns', id, { rank: rankBetween(rest[j - 1]?.rank ?? null, rest[j]?.rank ?? null) });
   return true;
-}
-
-export function moveLane(t, date, fromId, toId) {
-  const cards = lane(t, date, fromId);
-  cards.forEach((card) => placeTask(t, card.id, { columnId: toId }));
-  return cards.length;
-}
-
-/** أثر حذف العمود على كل الأيام. */
-export function columnImpact(t, id) {
-  const tasks = t.all('tasks').filter((x) => x.columnId === id);
-  const live = tasks.filter(isLive);
-  return { total: tasks.length, live: live.length, days: new Set(live.map((x) => x.date)).size };
 }
 
 export function deleteColumn(t, id, destinationId) {

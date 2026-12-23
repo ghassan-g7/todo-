@@ -1,7 +1,7 @@
 // بطاقة واحدة لكل الشاشات: اللوحة والقائمة والبحث.
 import { count, digits, longDate, shortDate, timeText } from '../../core/text.js';
 import { isDone, isOverdue, steps } from '../../core/query.js';
-import { dueMoment, toKey } from '../../core/dates.js';
+import { toKey } from '../../core/dates.js';
 import { PRIORITIES } from '../exports.js';
 import { app } from '../ctx.js';
 import { h, icon } from '../dom.js';
@@ -68,7 +68,7 @@ export function card(task, { draggable = true, where = null, select = null } = {
   cover(task),
   h('div.card-main',
     select
-      ? h('label.check', { 'aria-label': `تحديد ${task.title}` }, h('input', { type: 'checkbox', checked: select.has(task.id), onChange: () => { if (!select.delete(task.id)) select.add(task.id); app.render(); } }))
+      ? h('label.check', h('input', { type: 'checkbox', 'aria-label': `تحديد ${task.title}`, checked: select.has(task.id), onChange: () => { if (!select.delete(task.id)) select.add(task.id); app.render(); } }))
       : task.date && checkButton(task, done),
     h('div.card-body',
       h('button.card-title', { type: 'button', 'data-focus': `card-${task.id}`, dir: 'auto', onClick: () => openDetails(task.id) }, task.title),
@@ -89,5 +89,3 @@ export function card(task, { draggable = true, where = null, select = null } = {
       onClick: (e) => menuFor(task.id, e.currentTarget),
     }, icon('grip'))));
 }
-
-export const dueSoon = (task) => (task.due ? dueMoment(task.due) : null);

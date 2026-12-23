@@ -43,7 +43,8 @@ function chart([from, to], perDay) {
           onClick: () => { ui.stats = { range: 'day', date: d, metric: 'completed' }; app.render(); },
         },
         h('span.bar-tip', { 'aria-hidden': 'true' }, h('strong', digits(n)), ' ', month ? shortDate(d) : dayName(d)),
-        h('span.bar-fill', { style: { height: `${(n / top) * 100}%` } }, peak && h('span.bar-val', digits(n))));
+        h('span.bar-fill', { style: { height: `${(n / top) * 100}%` } }),
+        peak && h('span.bar-val', { style: { bottom: `${(n / top) * 100}%` } }, digits(n)));
       }))),
     h('div.axis', { 'aria-hidden': 'true' }, days.map((d, i) => h('span', { class: d === today && 'is-today' }, !month ? dayName(d) : (i % 5 === 0 || i === days.length - 1) && !(i === days.length - 2) ? digits(parseKey(d).d) : ''))),
     h('details.table-view', h('summary', 'عرض كجدول'), h('table', h('thead', h('tr', h('th', { scope: 'col' }, 'اليوم'), h('th', { scope: 'col' }, 'المنجز'))),

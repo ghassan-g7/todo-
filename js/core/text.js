@@ -51,6 +51,9 @@ export function clockText(seconds) {
   return digits(h ? `${h}:${text}` : text);
 }
 
+/** عنوان مختصر للتنبيهات. النص الكامل يبقى في البطاقة. */
+export const brief = (text, max = 60) => { const chars = [...text]; return chars.length > max ? `${chars.slice(0, max - 1).join('').trimEnd()}…` : text; };
+
 export const dayName = (key) => DAY_NAMES[weekday(key)];
 export const monthTitle = (y, m) => `${MONTH_NAMES[m - 1]} ${digits(y)}`;
 

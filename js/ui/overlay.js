@@ -47,7 +47,8 @@ export function openDialog({ title, render, footer, className = '', guard = null
     const at = stack.indexOf(api);
     if (at < 0) return;
     stack.splice(at, 1);
-    placeToasts();
+    moveTo(layer(), live());
+    if (el.contains(host())) layer().append(host());
     el.remove();
     focusBack(opener, openerKey);
     settle(api.value);
@@ -79,7 +80,7 @@ export function openDialog({ title, render, footer, className = '', guard = null
   const drawFoot = foot ? mount(foot, () => footer(api)) : () => {};
   api.refresh = () => { drawBody(); drawFoot(); };
   if (modal) el.showModal(); else el.show();
-  placeToasts();
+  moveTo(layer(), live());
   el.querySelector('[autofocus]')?.focus();
   return api;
 }
@@ -166,11 +167,12 @@ export async function openMenu(anchor, items, { title = 'الخيارات', poin
 /* ---------- التنبيهات ---------- */
 
 const host = () => document.getElementById('toasts');
-/** الحوار النمطي يعطّل ما خارجه، فتنتقل التنبيهات والإعلانات إلى داخله لتُنقر وتُقرأ. */
-function placeToasts() {
-  const parent = stack.at(-1)?.el ?? document.body;
-  if (host().parentNode !== parent) parent.append(host(), live());
-}
+/**
+ * الحوار النمطي يعطّل ما خارجه، فالإعلانات والتنبيهات الجديدة تنتقل إلى داخله لتُقرأ وتُنقر.
+ * ما ظهر قبل فتح الحوار يبقى خلفه فلا يغطي أزراره، والقوائم عابرة فلا تستضيف تنبيهًا.
+ */
+const layer = () => stack.filter((d) => !d.el.matches('.menu')).at(-1)?.el ?? document.body;
+const moveTo = (parent, el) => { if (el.parentNode !== parent) parent.append(el); };
 
 /** key: تنبيه من النوع نفسه يحل محل سابقه بدل أن يتراكم. */
 export function toast(text, { actions = [], kind = 'info', key = null, onDismiss = null, ms = actions.length ? 8000 : 3500 } = {}) {
@@ -186,10 +188,12 @@ export function toast(text, { actions = [], kind = 'info', key = null, onDismiss
   h('span.toast-text', text),
   actions.map((a) => h('button.toast-btn', { type: 'button', onClick: () => { close(); a.run(); } }, a.label)),
   h('button.toast-x', { type: 'button', 'aria-label': 'إغلاق التنبيه', onClick: () => { close(); onDismiss?.(); } }, icon('close')));
+  moveTo(layer(), host());
   if (key) host().querySelector(`[data-toast="${key}"]`)?.remove();
   host().append(el);
   const calm = [...host().children].filter((n) => !n.matches('.error')); // تنبيه الفشل لا يزيحه غيره
-  while (calm.length > 3) calm.shift().remove();
+  const room = isNarrow() || innerHeight < 700 ? 1 : 3; // لا تتراكم فوق البطاقات على الشاشات الصغيرة
+  while (calm.length > room) calm.shift().remove();
   if (kind !== 'error') announce(text);
   start();
   return close;

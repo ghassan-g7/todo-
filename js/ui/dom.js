@@ -185,7 +185,7 @@ export const iconButton = (name, label, props = {}) =>
   h('button.icon-btn', { type: 'button', 'aria-label': label, title: label, ...props }, icon(name));
 
 export const reducedMotion = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
-export const isNarrow = () => matchMedia('(max-width: 820px)').matches;
+export const isNarrow = () => matchMedia('(max-width: 51.25em)').matches; // نقطة التحول نفسها في app.css
 
 /** تنزيل محلي دون أي اتصال. */
 export function downloadText(name, text, type = 'application/json') {

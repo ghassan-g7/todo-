@@ -24,7 +24,7 @@ function manage(store, noun) {
     h('ul.manage', all.map((x) => h('li', { 'data-key': x.id },
       h('select.color-pick', { 'aria-label': `لون ${x.name}`, value: x.color, 'data-color': x.color, onChange: (e) => app.run((t) => saveTag(t, store, { ...x, color: e.target.value })) },
         Object.entries(COLORS).map(([k, name]) => h('option', { value: k, selected: k === x.color }, name))),
-      h('span.grow', { dir: 'auto' }, x.name), h('small', count(uses(x.id), 'task')),
+      h('span.grow.named', h('span', { dir: 'auto' }, x.name), h('small', count(uses(x.id), 'task'))),
       iconButton('edit', `إعادة تسمية ${x.name}`, { onClick: async () => { const name = await promptText({ title: 'إعادة تسمية', label: 'الاسم', value: x.name }); if (name) await app.run((t) => saveTag(t, store, { ...x, name })); } }),
       iconButton('trash', `حذف ${x.name}`, { onClick: async () => {
         if (await confirm(`حذف «${x.name}»`, `ستُزال من ${count(uses(x.id), 'task')}. المهام نفسها لا تُحذف.`, 'حذف', true)) {

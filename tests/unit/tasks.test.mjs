@@ -177,7 +177,6 @@ test('الأعمدة: حماية عمود الإنجاز ونقل بطاقات �
   const m = memory();
   const col = m.run((t) => C.addColumn(t, { name: 'مراجعة' }));
   const a = add(m, 'أ', TUE, col.id), b = add(m, 'ب', WED, col.id);
-  assert.deepEqual(m.run((t) => C.columnImpact(t, col.id)), { total: 2, live: 2, days: 2 });
   assert.throws(() => m.run((t) => C.deleteColumn(t, 'done', 'todo')));
   assert.throws(() => m.run((t) => C.deleteColumn(t, col.id, null)));
   assert.throws(() => m.run((t) => C.deleteColumn(t, col.id, 'done')));

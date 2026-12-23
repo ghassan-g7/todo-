@@ -31,7 +31,7 @@ if (process.argv[2] === '--worker') {
       if (lab.foreign.length) throw new Error(`طلبات خارجية: ${lab.foreign.join(', ')}`);
     } catch (e) { error = `${e.message}\n${(e.stack ?? '').split('\n').filter((l) => /e2e/.test(l)).slice(0, 3).join('\n')}${lab.errors.length ? `\n${lab.errors.join('\n')}` : ''}`; }
     clearTimeout(timer);
-    results.push({ group, name, ok: !error, error, note: typeof note === 'string' ? note : null, ms: Date.now() - began, browser: `Edge ${lab.browser.version()}` });
+    results.push({ group, name, ok: !error, error, note: typeof note === 'string' ? note : null, ms: Date.now() - began, browser: `${process.env.MAHAMI_BROWSER ?? 'msedge'} ${lab.browser.version()}` });
     await lab.clean();
   }
   await lab.close();

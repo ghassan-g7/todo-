@@ -61,11 +61,11 @@ export function searchView() {
   return h('div.view.page', { 'data-key': 'search', 'data-scroll': 'y' },
     h('div.page-head', h('h1', { tabindex: -1, 'data-focus': 'home' }, 'البحث')),
     h('div.search-box', icon('search'), h('input', {
-      type: 'search', value: ui.find.text, placeholder: 'ابحث في العناوين والأوصاف والخطوات والتسميات', 'aria-label': 'نص البحث', 'data-focus': 'search-input', dir: 'auto', autocomplete: 'off',
+      type: 'search', value: ui.find.text, placeholder: 'العنوان أو الوصف أو الخطوات أو التسمية', 'aria-label': 'نص البحث', 'data-focus': 'search-input', dir: 'auto', autocomplete: 'off',
       onInput: (e) => set({ ...ui.find, text: e.target.value }),
     })),
-    h('div.seg', { role: 'group', 'aria-label': 'نطاق البحث' }, [['all', 'كل التواريخ'], ['day', longDate(ui.date)]].map(([k, name]) =>
-      h('button', { type: 'button', 'aria-pressed': String(ui.findScope === k), onClick: () => { ui.findScope = k; app.render(); } }, name))),
+    h('div', h('div.seg', { role: 'group', 'aria-label': 'نطاق البحث' }, [['all', 'كل التواريخ'], ['day', longDate(ui.date)]].map(([k, name]) =>
+      h('button', { type: 'button', 'aria-pressed': String(ui.findScope === k), onClick: () => { ui.findScope = k; app.render(); } }, name)))),
     h('details.filter-panel', { open: chips > 0 }, h('summary', icon('filter'), 'الفلاتر', chips > 0 && h('span.badge', digits(chips))), filterFields(ui.find, set)),
     active > 0 && h('div.result-head', { role: 'status' }, h('strong', count(results.length, 'result')), h('button.link-btn', { type: 'button', onClick: () => set({ ...NO_FILTERS }) }, 'مسح الفلاتر')),
     !active ? h('p.empty', 'اكتب كلمة أو اختر فلترًا لعرض النتائج')

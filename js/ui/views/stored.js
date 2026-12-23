@@ -25,8 +25,9 @@ export function archiveView() {
       : !items.length ? h('div.empty', h('strong', 'لا توجد نتائج'), h('button.link-btn', { type: 'button', onClick: () => { ui.archiveText = ''; app.render(); } }, 'مسح البحث'))
         : h('ul.stored', items.slice(0, limit).map((x) => h('li', { 'data-key': x.id },
           h('div.stored-text', h('span.stored-title', { dir: 'auto' }, x.title), h('div.tags', tags(x)), h('small', origin(x)), h('small', `أُرشفت ${momentText(x.archivedAt)}`)),
-          h('button.btn.small', { type: 'button', 'aria-label': `استعادة ${x.title}`, onClick: () => cmd.restore([x.id]) }, icon('undo'), 'استعادة'),
-          h('button.icon-btn', { type: 'button', 'aria-label': `نقل ${x.title} إلى السلة`, title: 'نقل إلى السلة', onClick: () => cmd.trash([x.id]) }, icon('trash'))))),
+          h('div.stored-side',
+            h('button.btn.small', { type: 'button', 'aria-label': `استعادة ${x.title}`, onClick: () => cmd.restore([x.id]) }, icon('undo'), 'استعادة'),
+            h('button.icon-btn', { type: 'button', 'aria-label': `نقل ${x.title} إلى السلة`, title: 'نقل إلى السلة', onClick: () => cmd.trash([x.id]) }, icon('trash')))))),
     more('archive', items.length, limit));
 }
 
@@ -50,8 +51,8 @@ export function trashView() {
           h('button.btn.small', { type: 'button', disabled: !picked.length, onClick: async () => { await cmd.restore(picked); app.render(); } }, icon('undo'), 'استعادة المحدد'),
           h('button.btn.small.danger', { type: 'button', disabled: !picked.length, onClick: purge }, icon('trash'), 'حذف نهائي'))),
       h('ul.stored', items.slice(0, limit).map((x) => h('li', { 'data-key': x.id },
-        h('input', { type: 'checkbox', checked: ui.trash.has(x.id), 'aria-label': `تحديد ${x.title}`, onChange: () => { if (!ui.trash.delete(x.id)) ui.trash.add(x.id); app.render(); } }),
+        h('label.tick-box', h('input', { type: 'checkbox', checked: ui.trash.has(x.id), 'aria-label': `تحديد ${x.title}`, onChange: () => { if (!ui.trash.delete(x.id)) ui.trash.add(x.id); app.render(); } })),
         h('div.stored-text', h('span.stored-title', { dir: 'auto' }, x.title), h('small', origin(x)), h('small', `حُذفت ${momentText(x.deletedAt)}`)),
-        h('button.btn.small', { type: 'button', 'aria-label': `استعادة ${x.title}`, onClick: () => cmd.restore([x.id]) }, icon('undo'), 'استعادة')))),
+        h('div.stored-side', h('button.btn.small', { type: 'button', 'aria-label': `استعادة ${x.title}`, onClick: () => cmd.restore([x.id]) }, icon('undo'), 'استعادة'))))),
       more('trash', items.length, limit)]);
 }

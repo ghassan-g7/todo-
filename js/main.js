@@ -1,6 +1,6 @@
 // نقطة الإقلاع: تربط التخزين بالشاشات، وتدير الوقت والأخطاء والتنقل.
 import { toKey } from './core/dates.js';
-import { clockText, count, longDate } from './core/text.js';
+import { brief, clockText, count, longDate } from './core/text.js';
 import { DEFAULT_PREFS, UserError } from './core/schema.js';
 import { dayTasks, movedAway, NO_FILTERS } from './core/query.js';
 import { SaveError, Store } from './data/store.js';
@@ -254,7 +254,7 @@ async function endFocus(complete) {
   await app.run((t) => finishFocus(t), {
     onSuccess: ({ value }) => {
       if (!value) return;
-      toast(complete ? `انتهت جلسة التركيز: ${value.taskTitle}` : 'حُفظ وقت التركيز', { actions: complete ? [{ label: 'عرض المهمة', run: () => cmd.showTask(value.taskId) }] : [] });
+      toast(complete ? `انتهت جلسة التركيز: ${brief(value.taskTitle)}` : 'حُفظ وقت التركيز', { actions: complete ? [{ label: 'عرض المهمة', run: () => cmd.showTask(value.taskId) }] : [] });
       if (complete) systemNotify('انتهت جلسة التركيز', value.taskTitle);
     },
   });
@@ -267,9 +267,9 @@ async function checkReminders(returning) {
       if (!due.length) return;
       const show = () => { ui.find = { ...NO_FILTERS, timing: ['overdue'] }; ui.findScope = 'all'; app.go('search'); };
       if (returning || due.length > 2) {
-        notice('missed', { text: due.length === 1 ? `حان موعد «${due[0].title}» أثناء غيابك` : `حان موعد ${count(due.length, 'task')} أثناء غيابك`, action: 'عرض', run: due.length === 1 ? () => cmd.showTask(due[0].id) : show });
+        notice('missed', { text: due.length === 1 ? `حان موعد «${brief(due[0].title)}» أثناء غيابك` : `حان موعد ${count(due.length, 'task')} أثناء غيابك`, action: 'عرض', run: due.length === 1 ? () => cmd.showTask(due[0].id) : show });
       } else {
-        for (const x of due) toast(`حان الموعد النهائي: ${x.title}`, { ms: 15000, actions: [{ label: 'عرض', run: () => cmd.showTask(x.id) }] });
+        for (const x of due) toast(`حان الموعد النهائي: ${brief(x.title)}`, { ms: 15000, actions: [{ label: 'عرض', run: () => cmd.showTask(x.id) }] });
       }
       systemNotify('حان الموعد النهائي', due.length === 1 ? due[0].title : count(due.length, 'task'));
     },

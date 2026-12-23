@@ -2,7 +2,7 @@
 import { isKey, toKey, weekday, DAY_NAMES } from '../core/dates.js';
 import { newId } from '../core/ids.js';
 import { ruleText, segmentOn } from '../core/recurrence.js';
-import { digits, duration, latinDigits, longDate, momentText, timeText } from '../core/text.js';
+import { brief, digits, duration, latinDigits, longDate, momentText, timeText } from '../core/text.js';
 import { safeUrl, UserError } from '../core/schema.js';
 import { columns, focusSecondsFor, isDone } from '../core/query.js';
 import { placeTask, updateTask } from '../app/tasks.js';
@@ -37,7 +37,7 @@ export function offerDraft() {
   try { saved = JSON.parse(localStorage.getItem(DRAFT_KEY)); } catch { dropDraft(); return; }
   if (!saved?.draft) return;
   if (saved.id && !app.state.tasks.has(saved.id)) { dropDraft(); return; }
-  toast(`لديك مسودة لم تُحفظ: ${saved.draft.title || 'مهمة جديدة'}`, {
+  toast(`لديك مسودة لم تُحفظ: ${brief(saved.draft.title) || 'مهمة جديدة'}`, {
     ms: 20000,
     actions: [
       { label: 'متابعة التعديل', run: () => (saved.id ? openDetails(saved.id, { restore: saved }) : newTask({ restore: saved })) },
@@ -78,7 +78,7 @@ function checklist(draft, touch, refresh) {
     draft.checklist.length > 0 && h('div.steps-head', h('span', `اكتمل ${digits(done)} من ${digits(draft.checklist.length)}`),
       h('span.bar', { 'aria-hidden': 'true' }, h('span', { style: { width: `${(done / draft.checklist.length) * 100}%` } }))),
     h('ul.steps-list', draft.checklist.map((s, i) => h('li', { 'data-key': s.id, class: s.done && 'done' },
-      h('input', { type: 'checkbox', checked: s.done, 'aria-label': `إكمال: ${s.text}`, onChange: (e) => { s.done = e.target.checked; touch(); refresh(); } }),
+      h('label.tick-box', h('input', { type: 'checkbox', checked: s.done, 'aria-label': `إكمال: ${s.text}`, onChange: (e) => { s.done = e.target.checked; touch(); refresh(); } })),
       h('input.step-text', { type: 'text', value: s.text, 'aria-label': `نص الخطوة ${digits(i + 1)}`, maxlength: 500, dir: 'auto', onInput: (e) => { s.text = e.target.value; touch(); } }),
       iconButton('up', 'تحريك الخطوة لأعلى', { disabled: i === 0, onClick: () => move(i, -1) }),
       iconButton('down', 'تحريك الخطوة لأسفل', { disabled: i === draft.checklist.length - 1, onClick: () => move(i, 1) }),
@@ -424,7 +424,7 @@ export function newTask({ inbox = false, restore = null } = {}) {
     footer: (api) => [
       h('button.btn.primary', { type: 'button', onClick: () => submit(false) }, 'إضافة'),
       h('button.btn', { type: 'button', onClick: () => submit(true) }, 'إضافة وفتح التفاصيل'),
-      h('button.btn', { type: 'button', onClick: () => api.dismiss() }, 'إلغاء'),
+      h('button.btn.wide-only', { type: 'button', onClick: () => api.dismiss() }, 'إلغاء'),
     ],
     guard: async () => {
       if (!draft.title.trim()) { dropDraft(); return true; }

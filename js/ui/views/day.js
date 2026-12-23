@@ -56,7 +56,7 @@ function weekStrip() {
 function pins() {
   const items = pinsOn(app.state, app.ui.date);
   if (!items.length) return null;
-  return h('section.pins', { 'aria-label': 'أهم ثلاث مهام' }, h('span.pins-title', icon('star'), 'الأهم اليوم'),
+  return h('section.pins', { 'data-key': 'pins', 'aria-label': 'أهم ثلاث مهام' }, h('span.pins-title', icon('star'), 'الأهم اليوم'),
     items.map((x) => h('button.pin-chip', { type: 'button', 'data-key': `pin-${x.id}`, 'data-color': app.state.columns.get(x.columnId)?.color, onClick: () => openDetails(x.id) }, h('span.dot', { 'data-color': app.state.columns.get(x.columnId)?.color }), h('span', x.title))));
 }
 
@@ -64,7 +64,7 @@ function moved() {
   const { ui, state } = app;
   const items = movedAway(state, ui.date);
   if (!items.length) return null;
-  return h('section.moved',
+  return h('section.moved', { 'data-key': 'moved' },
     h('button.moved-head', { type: 'button', 'aria-expanded': String(ui.movedOpen), 'data-focus': 'moved', onClick: () => { ui.movedOpen = !ui.movedOpen; app.render(); } },
       icon('forward'), h('span', 'المهام المرحّلة'), h('span.count', digits(items.length)), icon(ui.movedOpen ? 'up' : 'down', 'caret')),
     ui.movedOpen && h('ul.moved-list', items.map((ev) => {
@@ -189,9 +189,10 @@ export function dayView() {
   const all = dayTasks(state, ui.date);
   const shown = lanes.reduce((n, l) => n + l.tasks.length, 0);
   const filtered = filterCount(ui.filters) > 0;
+  const notes = [pins(), moved()].filter(Boolean);
   const hint = lanes.find((l) => l.column.id === 'todo' && !l.column.collapsed) ?? lanes.find((l) => l.column.role !== 'done' && !l.column.collapsed);
   return h('div.view.day-view', { class: list && 'as-list', 'data-key': 'day' },
-    dateHeader(), weekStrip(), pins(), moved(),
+    dateHeader(), weekStrip(), notes.length > 0 && h('div.day-notes', { 'data-key': 'notes' }, notes),
     filtered && h('div.filter-note', { role: 'status', 'data-key': 'filter-note' }, icon('filter'),
       h('span', shown ? `يظهر ${digits(shown)} من ${count(all.length, 'task')}` : all.length ? 'لا توجد نتائج تطابق الفلاتر في هذا اليوم' : 'لا توجد مهام في هذا اليوم'),
       h('button.link-btn', { type: 'button', onClick: cmd.clearFilters }, 'مسح الفلاتر')),
