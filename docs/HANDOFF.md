@@ -1,6 +1,6 @@
 # Mahami V2 (مهامي): handoff
 
-Branch `feature/mahami-v2`, based on `main` at `40745a3`. Not merged and not deployed; both need the owner's approval.
+**Live at [tasks.g7logic.com](https://tasks.g7logic.com/) since 23 December 2026.** Built on `feature/mahami-v2` and merged into `main` as `81d734d`, with the owner's approval. The version before it is `40745a3`.
 
 ## What it is
 
@@ -160,9 +160,8 @@ The bilingual work left the Arabic screens unchanged, compared pixel by pixel wi
 
 | Item | Impact |
 |---|---|
-| Physical phones, iOS Safari, desktop Safari, Firefox | Touch dragging, the on-screen keyboard and installation may behave differently. Try a real phone before or right after release |
+| Physical phones, iOS Safari, desktop Safari, Firefox | Touch dragging, the on-screen keyboard and installation may behave differently. Try a real phone soon |
 | Launching from the installed icon | Chromium reports no manifest or installability errors apart from the test's private window. The launch itself was not tried |
-| The live domain with V2 | Tested locally only; checking it requires deployment |
 | Screen reader software | Names, roles and announcements are in place and checked in code, not by listening |
 | System notifications | Optional, and not exercised with a real permission. They work only while the app is running; the in-app reminder is tested |
 | Touch size exceptions | On a 360 px phone the seven chart bars are 42 px wide. Links inside cards are as wide as their text |
@@ -173,23 +172,34 @@ The bilingual work left the Arabic screens unchanged, compared pixel by pixel wi
 
 No agreed feature was deferred. The proposed defaults were followed (Sunday start, manual rollover, legacy open tasks to **للإنجاز**, streak rules). Additions beyond them: phones up to 400 px wide show the list switch inside **خيارات اليوم**, and small screens show one notification at a time.
 
-## Deploy (after approval)
+## Deployment
 
-1. Merge `feature/mahami-v2` into `main`. GitHub Pages publishes the root of `main`; keep `CNAME`.
-2. Wait for the Pages build, plus up to 10 minutes for its cache.
-3. Open the site in a browser holding the old list. V2 offers to import it, and the old list is never changed or deleted.
-4. Check adding a task, dragging, switching the language, reload and airplane mode, then download a backup from **الإعدادات**.
+GitHub Pages publishes the root of `main`; keep `CNAME`. Every push to `main` goes live after a short build, plus up to 10 minutes for the cache.
+
+Checked on the live site on 23 December 2026, in desktop Edge and Chrome with temporary profiles:
+
+- All 50 app files matched the tested version.
+- Importing the previous list worked, and the original list was unchanged.
+- Adding, dragging to another day, switching language and theme, and downloading a backup worked.
+- With the network off, the app reopened and saved a task.
+- There were no page errors and no requests to other sites. A phone-sized window was checked in emulation only.
+
+To publish a later change: run `node tools/precache.mjs` if any app file changed, run the tests, then push `main`. Open pages offer the update.
 
 ## Roll back
 
 1. Download a backup from **الإعدادات** first, if V2 still opens.
-2. Revert the merge and push:
+2. Put back the files of the previous version as a new commit, then push:
 
 ```powershell
-git revert -m 1 <merge-commit>
+git switch main
+git read-tree -u -m HEAD 40745a3
+git commit -m "Roll back to the version before V2"
 git push origin main
 ```
 
 3. Allow up to 10 minutes. Devices may need to open the site twice.
 
-The previous version shows its own list as it was before the upgrade. Tasks created in V2 are not visible there, but they stay in IndexedDB and return when V2 is published again. This whole cycle was run against the real published version. **Do not clear site data during a rollback**, because that deletes both copies.
+To return to V2, revert that commit with `git revert HEAD` and push. Don't use `git revert -m 1 81d734d`: it stops on a conflict because this document changed after the merge.
+
+The previous version shows its own list as it was before the upgrade. Tasks created in V2 are not visible there, but they stay in IndexedDB and return when V2 is published again. This whole cycle was run locally against the real published version. **Do not clear site data during a rollback**, because that deletes both copies.
