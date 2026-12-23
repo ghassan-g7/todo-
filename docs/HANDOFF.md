@@ -85,6 +85,7 @@ Screenshots: [desktop](screenshots/desktop-board.png), [drag in progress](screen
 | The live domain with V2 | Tested locally only; checking it requires deployment |
 | Screen reader software | Names, roles and announcements are in place and checked in code, not by listening |
 | System notifications | Optional, and not exercised with a real permission. They work only while the app is running; the in-app reminder is tested |
+| Touch size exceptions | On a 360 px phone the seven chart bars are 42 px wide. Links inside cards are as wide as their text |
 | Data is per browser and device | No sync. Clearing site data removes it, so the app explains backups |
 | The old `github.io` address | Its storage is separate. Tasks saved only there need a manual import |
 
