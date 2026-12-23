@@ -176,8 +176,7 @@ export function legacyDialog(raw) {
             if (!safe) { await app.store.undo(op); toast('لم تكتمل المطابقة، فأُلغي الاستيراد. قائمتك السابقة كما هي', { kind: 'error', ms: 10000 }); return; }
             d.close(true);
             notice('legacy', null);
-            app.ui.view = 'board';
-            app.selectDate(date);
+            app.openDay(date);
             toast(`استُوردت ${count(value.length, 'task')} إلى ${longDate(date)}`);
           },
         });

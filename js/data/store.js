@@ -1,6 +1,6 @@
 // التخزين المحلي. كل تعديل معاملة IndexedDB واحدة، ولا تتغير الذاكرة إلا بعد نجاحها.
 import { DEFAULT_COLUMNS, DEFAULT_PREFS, MEMORY_STORES, SCHEMA_VERSION, STORES } from '../core/schema.js';
-import { Mutation, revert, State } from '../core/state.js';
+import { byTime, Mutation, revert, State } from '../core/state.js';
 
 export class SaveError extends Error {
   constructor(cause) { super(cause?.message ?? 'save failed', { cause }); this.name = 'SaveError'; }
@@ -157,7 +157,7 @@ export class Store {
   async eventsOf(taskId) {
     if (!this.db) await this.open();
     const rows = await result(this.db.transaction('events').objectStore('events').index('task').getAll(taskId));
-    return rows.filter((e) => !e.undone).sort((a, b) => (a.at < b.at ? -1 : 1));
+    return rows.filter((e) => !e.undone).sort(byTime);
   }
 
   /** نسخة متسقة من كل المخازن، من القرص مباشرة. */

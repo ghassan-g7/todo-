@@ -43,10 +43,21 @@ export function openDialog({ title, render, footer, className = '', guard = null
 
   api.el = el;
   api.setTitle = (text) => { heading.textContent = text; };
+  const finish = () => {
+    const at = stack.indexOf(api);
+    if (at < 0) return;
+    stack.splice(at, 1);
+    placeToasts();
+    el.remove();
+    focusBack(opener, openerKey);
+    settle(api.value);
+    if (!stack.length) onIdle();
+  };
   api.close = (value) => {
     if (!el.open) return;
     api.value = value;
     el.close();
+    finish(); // حدث close يتأخر إلى الإطار التالي، ولا إطارات لنافذة في الخلفية، والحفظ لا ينتظر
   };
   api.dismiss = async () => {
     if (guard && !(await guard())) return;
@@ -60,15 +71,7 @@ export function openDialog({ title, render, footer, className = '', guard = null
   let downOnBackdrop = false;
   el.addEventListener('pointerdown', (e) => { downOnBackdrop = e.target === el; });
   el.addEventListener('click', (e) => { if (e.target === el && downOnBackdrop) api.dismiss(); });
-  el.addEventListener('close', (e) => {
-    if (e.target !== el) return;
-    stack.splice(stack.indexOf(api), 1);
-    placeToasts();
-    el.remove();
-    focusBack(opener, openerKey);
-    settle(api.value);
-    if (!stack.length) onIdle();
-  });
+  el.addEventListener('close', (e) => { if (e.target === el) finish(); });
 
   document.body.append(el);
   stack.push(api);
@@ -163,13 +166,14 @@ export async function openMenu(anchor, items, { title = 'الخيارات', poin
 /* ---------- التنبيهات ---------- */
 
 const host = () => document.getElementById('toasts');
-/** الحوار النمطي يعطّل ما خارجه، فتنتقل التنبيهات إلى داخله لتبقى أزرارها قابلة للنقر. */
+/** الحوار النمطي يعطّل ما خارجه، فتنتقل التنبيهات والإعلانات إلى داخله لتُنقر وتُقرأ. */
 function placeToasts() {
   const parent = stack.at(-1)?.el ?? document.body;
-  if (host().parentNode !== parent) parent.append(host());
+  if (host().parentNode !== parent) parent.append(host(), live());
 }
 
-export function toast(text, { actions = [], kind = 'info', ms = actions.length ? 8000 : 3500 } = {}) {
+/** key: تنبيه من النوع نفسه يحل محل سابقه بدل أن يتراكم. */
+export function toast(text, { actions = [], kind = 'info', key = null, onDismiss = null, ms = actions.length ? 8000 : 3500 } = {}) {
   let timer;
   let left = ms;
   let since;
@@ -177,13 +181,16 @@ export function toast(text, { actions = [], kind = 'info', ms = actions.length ?
   const start = () => { since = Date.now(); timer = setTimeout(close, left); };
   const hold = () => { clearTimeout(timer); left = Math.max(1500, left - (Date.now() - since)); };
   const el = h(`div.toast.${kind}`, {
-    role: kind === 'error' ? 'alert' : 'status', onPointerenter: hold, onPointerleave: start, onFocusin: hold, onFocusout: start,
+    role: kind === 'error' ? 'alert' : null, 'data-toast': key, onPointerenter: hold, onPointerleave: start, onFocusin: hold, onFocusout: start,
   },
   h('span.toast-text', text),
   actions.map((a) => h('button.toast-btn', { type: 'button', onClick: () => { close(); a.run(); } }, a.label)),
-  h('button.toast-x', { type: 'button', 'aria-label': 'إغلاق التنبيه', onClick: close }, icon('close')));
+  h('button.toast-x', { type: 'button', 'aria-label': 'إغلاق التنبيه', onClick: () => { close(); onDismiss?.(); } }, icon('close')));
+  if (key) host().querySelector(`[data-toast="${key}"]`)?.remove();
   host().append(el);
-  while (host().children.length > 3) host().firstChild.remove();
+  const calm = [...host().children].filter((n) => !n.matches('.error')); // تنبيه الفشل لا يزيحه غيره
+  while (calm.length > 3) calm.shift().remove();
+  if (kind !== 'error') announce(text);
   start();
   return close;
 }

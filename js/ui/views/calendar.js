@@ -7,8 +7,6 @@ import { h, icon, iconButton } from '../dom.js';
 import { pickDate } from '../datepicker.js';
 import { openDetails } from '../details.js';
 
-const openDay = (key) => { app.ui.view = 'board'; app.selectDate(key); };
-
 function month(anchor) {
   const { y, m } = parseKey(anchor);
   const today = toKey();
@@ -21,7 +19,7 @@ function month(anchor) {
         class: [parseKey(key).m !== m && 'out', key === today && 'is-today', key === app.ui.date && 'on'],
         'aria-label': `${longDate(key, { year: true })}${key === today ? '، اليوم' : ''}، ${total ? `المخطط ${count(total, 'task')}، المنجز ${digits(done)}` : 'لا توجد مهام'}`,
         'aria-current': key === today ? 'date' : null,
-        onClick: () => openDay(key),
+        onClick: () => app.openDay(key),
       },
       h('span.month-num', digits(parseKey(key).d)),
       total > 0 && h('span.month-count', { 'aria-hidden': 'true' }, h('bdi', digits(done)), ' من ', h('bdi', digits(total))),
@@ -40,7 +38,7 @@ function week() {
       h('header',
         h('button.agenda-title', { type: 'button', 'aria-pressed': String(key === ui.date), onClick: () => app.selectDate(key) }, longDate(key), key === today && h('span.tag', { 'data-color': 'mint' }, 'اليوم')),
         h('span.count', total ? `${digits(done)} من ${digits(total)}` : 'لا مهام'),
-        h('button.link-btn', { type: 'button', 'aria-label': `فتح لوحة ${longDate(key)}`, onClick: () => openDay(key) }, 'فتح اللوحة')),
+        h('button.link-btn', { type: 'button', 'aria-label': `فتح لوحة ${longDate(key)}`, onClick: () => app.openDay(key) }, 'فتح اللوحة')),
       lanes.length > 0 && h('ul', lanes.flatMap(({ column, tasks }) => tasks.map((x) =>
         h('li', { 'data-key': x.id }, h('button.agenda-task', { type: 'button', class: isDone(state, x) && 'done', onClick: () => openDetails(x.id) },
           h('span.dot', { 'data-color': column.color }), h('span.agenda-name', { dir: 'auto' }, x.title), h('small', column.name)))))));

@@ -81,24 +81,16 @@ function moved() {
 
 function quickForm(columnId) {
   const { ui } = app;
-  const submit = () => {
-    const { text } = ui.quick;
-    const input = document.activeElement;
-    cmd.quickAdd({ title: text, date: ui.date, columnId }, {
-      onSuccess: () => {
-        if (ui.quick?.columnId !== columnId) return;
-        ui.quick = { columnId, text: '' };
-        if (input?.matches?.('.quick-input')) input.value = '';
-        app.render();
-      },
-    });
+  const submit = (e) => {
+    e.preventDefault();
+    cmd.addFrom(e.currentTarget.querySelector('input'), { date: ui.date, columnId });
   };
-  const close = () => { ui.quick = null; app.render(); document.querySelector(`[data-focus="add-${CSS.escape(columnId)}"]`)?.focus(); };
-  return h('form.quick', { 'data-key': `quick-${columnId}`, onSubmit: (e) => { e.preventDefault(); submit(); } },
+  const close = () => { ui.quick = null; app.savePlace(); app.render(); document.querySelector(`[data-focus="add-${CSS.escape(columnId)}"]`)?.focus(); };
+  return h('form.quick', { 'data-key': `quick-${columnId}`, onSubmit: submit },
     h('input.quick-input', {
       type: 'text', value: ui.quick.text, maxlength: 200, placeholder: 'عنوان المهمة', 'aria-label': `عنوان مهمة جديدة في ${app.state.columns.get(columnId).name}`,
       autocomplete: 'off', enterkeyhint: 'done', dir: 'auto',
-      onInput: (e) => { ui.quick.text = e.target.value; },
+      onInput: (e) => { if (ui.quick) { ui.quick.text = e.target.value; app.savePlace(); } },
       onKeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } },
       onBlur: () => setTimeout(() => { if (ui.quick?.columnId === columnId && !ui.quick.text.trim() && !document.activeElement?.closest('.quick') && document.hasFocus()) { ui.quick = null; app.render(); } }, 150),
     }),

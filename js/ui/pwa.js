@@ -35,7 +35,7 @@ function watch(worker, hadController) {
 export function applyUpdate() {
   if (!registration?.waiting) { location.reload(); return; }
   applying = true;
-  app.savePlace(true);
+  app.savePlace();
   announce('يجري التحديث');
   registration.waiting.postMessage('activate');
 }
@@ -73,7 +73,7 @@ export async function initPwa() {
   const { serviceWorker } = navigator;
   serviceWorker.addEventListener('controllerchange', () => {
     if (applying) { location.reload(); return; }
-    if (app.ui.pwa.update) notice('update', { text: 'حُدّث التطبيق في نافذة أخرى', action: 'إعادة التحميل', run: () => { app.savePlace(true); location.reload(); } });
+    if (app.ui.pwa.update) notice('update', { text: 'حُدّث التطبيق في نافذة أخرى', action: 'إعادة التحميل', run: () => { app.savePlace(); location.reload(); } });
   });
   try {
     const hadController = !!serviceWorker.controller;

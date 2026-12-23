@@ -10,6 +10,7 @@ export const app = {
   run: async () => null,
   go: () => {},
   selectDate: () => {},
+  openDay: () => {},
   ui: {
     view: 'board',
     date: toKey(),

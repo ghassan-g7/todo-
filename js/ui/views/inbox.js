@@ -12,11 +12,10 @@ import { cover, progress, tags } from './card.js';
 export function inboxView() {
   const { state } = app;
   const items = state.tasksOn(null).filter(isLive).sort(byRank);
-  let input;
   const submit = (e) => {
     e.preventDefault();
-    input = e.currentTarget.querySelector('input');
-    cmd.quickAdd({ title: input.value }, { onSuccess: () => { input.value = ''; input.focus(); } });
+    const input = e.currentTarget.querySelector('input');
+    cmd.addFrom(input, {});
   };
   return h('div.view.page', { 'data-key': 'inbox', 'data-scroll': 'y' },
     h('div.page-head', h('h1', { tabindex: -1, 'data-focus': 'home' }, 'الوارد'), h('span.day-progress', count(items.length, 'item'))),
@@ -34,7 +33,8 @@ export function inboxView() {
           h('div.card-side',
             h('button.btn.small', { type: 'button', 'aria-label': `جدولة ${x.title}`, onClick: () => cmd.schedule(x.id) }, icon('calendar'), 'جدولة'),
             iconButton('more', `خيارات ${x.title}`, { 'aria-haspopup': 'menu', onClick: (e) => openMenu(e.currentTarget, [
-              { label: 'تعديل', icon: 'edit', run: () => openDetails(x.id) },
+              { label: 'فتح التفاصيل', icon: 'note', run: () => openDetails(x.id) },
+              { label: 'تعديل العنوان', icon: 'edit', run: () => cmd.rename(x.id) },
               { label: 'حفظ كقالب', icon: 'template', run: () => cmd.makeTemplate(x.id) },
               { label: 'نقل إلى السلة', icon: 'trash', danger: true, run: () => cmd.trash([x.id]) },
             ], { title: x.title }) })))))));

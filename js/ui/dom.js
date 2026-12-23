@@ -102,10 +102,17 @@ export function morph(from, to) {
 /** يرسم render() داخل host ويعيد دالة تحديث. */
 export function mount(host, render) {
   const refresh = () => {
+    const active = host.contains(document.activeElement) ? document.activeElement : null;
+    const key = active?.getAttribute('data-focus');
     const shell = host.cloneNode(false);
     append(shell, [render()]);
     if (host.__on) shell.__on = host.__on;
     morph(host, shell);
+    // نقل البطاقة في الشجرة يُفقدها التركيز، فنعيده إليها في موضعها الجديد
+    if (active && document.activeElement !== active) {
+      const target = active.isConnected ? active : key && host.querySelector(`[data-focus="${CSS.escape(key)}"]`);
+      if (target) target.focus({ preventScroll: true });
+    }
   };
   refresh();
   return refresh;

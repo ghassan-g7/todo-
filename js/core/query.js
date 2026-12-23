@@ -4,7 +4,7 @@ import { addDays, dueMoment, toKey, weekOf } from './dates.js';
 import { isLive, PRIORITIES } from './schema.js';
 import { fold } from './text.js';
 import { occursOn } from './recurrence.js';
-import { occurrenceKey } from './state.js';
+import { byTime, occurrenceKey } from './state.js';
 import { focusByDay } from '../app/focus.js';
 
 export const columns = (state) => [...state.columns.values()].sort(byRank);
@@ -70,9 +70,9 @@ export function movedAway(state, date) {
     const task = state.tasks.get(ev.taskId);
     if (task && task.date === date && !task.deletedAt) continue;
     const prior = latest.get(ev.taskId);
-    if (!prior || prior.at < ev.at) latest.set(ev.taskId, ev);
+    if (!prior || byTime(prior, ev) < 0) latest.set(ev.taskId, ev);
   }
-  return [...latest.values()].sort((a, b) => (a.at < b.at ? -1 : 1));
+  return [...latest.values()].sort(byTime);
 }
 
 export const pinsOn = (state, date) =>
@@ -157,7 +157,7 @@ export function stats(state, from, to, now = Date.now()) {
   }
   completed.sort((a, b) => (a.completedAt < b.completedAt ? 1 : -1));
   remaining.sort((a, b) => (a.date === b.date ? byRank(a, b) : a.date < b.date ? -1 : 1));
-  moved.sort((a, b) => (a.at < b.at ? 1 : -1));
+  moved.sort((a, b) => (a.at === b.at ? byTime(a, b) : byTime(b, a)));
   return { completed, remaining, moved, perDay, focusSeconds, focus: [...focus.values()].sort((a, b) => b.seconds - a.seconds) };
 }
 

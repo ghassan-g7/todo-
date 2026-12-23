@@ -236,7 +236,7 @@ h1:focus-visible { outline: none; }
 .status[data-role='later'] { background: color-mix(in srgb, var(--c), transparent 72%); border: .16rem solid var(--c); }
 .status[data-role='done'] { color: #0a1310; width: 1.9rem; height: 1.9rem; }
 .status .i { width: 1.5rem; height: 1.5rem; stroke-width: 3; }
-.lane-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: .06rem .82rem .8rem; display: flex; flex-direction: column; gap: .92rem; overscroll-behavior: contain; }
+.lane-list { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: .06rem .82rem .8rem; display: flex; flex-direction: column; gap: .92rem; }
 .lane-hint { margin: auto; padding: 1rem; text-align: center; color: var(--text-3); }
 .add-btn {
   flex: none; display: flex; align-items: center; justify-content: center; gap: .6rem; height: 3.78rem; margin-inline: .88rem;

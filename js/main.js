@@ -149,8 +149,13 @@ app.selectDate = (key) => {
   ensure([key]);
 };
 
-app.savePlace = (withDraft = false) => {
-  try { sessionStorage.setItem(PLACE_KEY, JSON.stringify({ view: ui.view, date: ui.date, day: toKey(), quick: withDraft ? ui.quick : null })); } catch { /* الموضع غير مهم للبيانات */ }
+app.openDay = (key) => {
+  if (ui.view !== 'board') app.go('board');
+  app.selectDate(key);
+};
+
+app.savePlace = () => {
+  try { sessionStorage.setItem(PLACE_KEY, JSON.stringify({ view: ui.view, date: ui.date, day: toKey(), quick: ui.quick })); } catch { /* الموضع غير مهم للبيانات */ }
 };
 
 /** إعادة التحميل تعيد الموضع؛ الفتح العادي يبدأ دائماً من اليوم. */
@@ -184,6 +189,7 @@ function saveFailed(error, fn, retry) {
   const full = error.cause?.name === 'QuotaExceededError';
   closeAlert = toast(`تعذّر الحفظ على هذا الجهاز. ${full ? 'المساحة ممتلئة. ' : ''}لم يُطبّق آخر تغيير، وما كتبته ما زال متاحًا.`, {
     kind: 'error', ms: 2 ** 30,
+    onDismiss: () => { unsaved.length = 0; closeAlert = null; }, // إغلاقه يعني التخلي عن المحاولة، فلا تتكرر لاحقاً
     actions: [
       { label: 'إعادة المحاولة', run: async () => { const jobs = unsaved.splice(0); closeAlert = null; for (const job of jobs) await job.retry(); } },
       { label: 'تنزيل نسخة', run: () => { closeAlert = null; exportBackup(unsaved.map((x) => x.fn)); saveFailedAgain(error); } },

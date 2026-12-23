@@ -1,5 +1,5 @@
 // أوامر المستخدم: تنفّذ العملية ثم تعرض نتيجتها وخيار التراجع. لا رسالة نجاح قبل نجاح الحفظ.
-import { addDays, diffDays, toKey } from '../core/dates.js';
+import { addDays, toKey, weekOf } from '../core/dates.js';
 import { byRank } from '../core/rank.js';
 import { count, dayName, digits, duration, longDate, shortDate } from '../core/text.js';
 import { COLORS, isLive, NO_FILTERS, SORTS } from './exports.js';
@@ -16,19 +16,19 @@ import { pickDate } from './datepicker.js';
 
 export const task = (id) => app.state.tasks.get(id);
 
+/** اسم اليوم وحده داخل الأسبوع الحالي، والتاريخ كاملاً خارجه حتى لا يلتبس. */
 export const nearDate = (date) => {
-  const gap = diffDays(toKey(), date);
-  if (gap === 0) return 'اليوم';
-  if (gap === 1) return 'الغد';
-  return Math.abs(gap) < 7 ? dayName(date) : longDate(date);
+  const today = toKey();
+  if (date === today) return 'اليوم';
+  return weekOf(today).includes(date) ? dayName(date) : longDate(date);
 };
 
 const undoAction = (op) => ({
   label: 'تراجع',
   run: async () => { if (await app.run((t) => t, { undo: op })) announce('تم التراجع'); },
 });
-export const saved = (text, op, extra = []) => {
-  toast(text, { actions: [...extra, ...(op ? [undoAction(op)] : [])] });
+export const saved = (text, op, extra = [], key = null) => {
+  toast(text, { key, actions: [...extra, ...(op ? [undoAction(op)] : [])] });
 };
 
 export function showTask(id) {
@@ -38,8 +38,7 @@ export function showTask(id) {
   else if (x.archivedAt) app.go('archive');
   else if (!x.date) app.go('inbox');
   else {
-    app.ui.view = 'board';
-    app.selectDate(x.date);
+    app.openDay(x.date);
     const column = app.state.columns.get(x.columnId);
     app.ui.stage = Math.max(0, columns(app.state).findIndex((c) => c.id === column?.id));
     if (!visible(x)) clearFilters();
@@ -72,11 +71,35 @@ export async function quickAdd(fields, { onSuccess } = {}) {
     onSuccess: ({ value }) => {
       onSuccess?.(value);
       announce(value.date ? `أُضيفت ${value.title} إلى ${nearDate(value.date)}` : `أُضيفت ${value.title} إلى الوارد`);
+      document.querySelector(`[data-key="card-${CSS.escape(value.id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       if (value.date === app.ui.date && app.ui.view === 'board' && !visible(value)) {
         toast('أُضيفت المهمة لكن الفلتر الحالي يخفيها', { actions: [{ label: 'إظهارها', run: () => { clearFilters(); showTask(value.id); } }] });
       }
     },
   });
+}
+
+const adding = new WeakMap();
+/**
+ * إضافة من حقل سريع: يُفرَّغ الحقل فوراً فلا تتكرر المهمة بضغطتي Enter ولا يضيع ما يُكتب أثناء الحفظ.
+ * عند الفشل يعود النص إلى الحقل.
+ */
+export async function addFrom(input, where) {
+  const text = input.value;
+  if (!text.trim() && adding.get(input)) return;
+  const put = (value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
+  let ok = false;
+  put('');
+  adding.set(input, (adding.get(input) ?? 0) + 1);
+  await quickAdd({ title: text, ...where }, {
+    onSuccess: () => {
+      ok = true;
+      if (input.value === text) put(''); // نجحت إعادة محاولة بعد عودة النص
+      if (input.form?.contains(document.activeElement)) input.focus();
+    },
+  });
+  adding.set(input, adding.get(input) - 1);
+  if (!ok && !input.value && input.isConnected) put(text);
 }
 
 /** جدولة فكرة من الوارد: يوم ثم عمود. */
@@ -91,6 +114,13 @@ export async function schedule(id) {
   await app.run((t) => T.placeTask(t, id, { date, columnId }), {
     onSuccess: ({ op }) => saved(`جُدولت في ${nearDate(date)}`, op, [{ label: 'عرض', run: () => showTask(id) }]),
   });
+}
+
+/** تعديل سريع للعنوان من القائمة، دون فتح التفاصيل. */
+export async function rename(id) {
+  const x = task(id);
+  const title = await promptText({ title: 'تعديل العنوان', label: 'عنوان المهمة', value: x.title, max: Math.max(200, x.title.length) });
+  if (title && title !== x.title) await app.run((t) => T.updateTask(t, id, { title }), { onSuccess: ({ op }) => op && saved('عُدّل العنوان', op) });
 }
 
 /* ---------- النقل ---------- */
@@ -128,10 +158,10 @@ export async function chooseDate(id) {
 export async function moveToColumn(id, columnId, anchors = {}) {
   const before = task(id);
   await app.run((t) => T.placeTask(t, id, { columnId, ...anchors }), {
-    onSuccess: ({ value }) => {
-      const column = app.state.columns.get(columnId);
-      if (before.columnId !== columnId) announce(`نُقلت ${value.title} إلى ${column.name}`);
-      else announce('تغيّر ترتيب المهمة');
+    onSuccess: ({ op }) => {
+      if (!op) return;
+      const text = before.columnId === columnId ? 'تغيّر ترتيب المهمة' : `نُقلت إلى ${app.state.columns.get(columnId).name}`;
+      saved(text, op, [], 'stage');
     },
   });
 }
@@ -295,7 +325,8 @@ export function cardActions(id, { anchor, edit }) {
   const sorted = app.state.columns.get(x.columnId)?.sort !== 'manual';
   const pinned = app.state.days.get(x.date)?.pins.includes(id);
   return [
-    edit && { label: 'تعديل', icon: 'edit', run: edit },
+    edit && { label: 'فتح التفاصيل', icon: 'note', run: edit },
+    edit && { label: 'تعديل العنوان', icon: 'edit', run: () => rename(id) },
     { label: 'نقل إلى عمود', icon: 'columns', run: () => chooseColumn(id, anchor()) },
     { label: 'نقل إلى تاريخ', icon: 'calendar', run: () => chooseDate(id) },
     { label: 'تحريك لأعلى', icon: 'up', disabled: sorted ? false : i <= 0, run: () => (sorted ? sortedMessage(x.columnId) : nudge(id, -1)) },
@@ -412,7 +443,7 @@ export async function rolloverDialog(from) {
       h('p.dlg-text', `${count(open.length, 'task')} غير منجزة في ${longDate(from)}. تبقى المهام المنجزة في يومها.`),
       h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: 'ترحيل إلى', value: to }); if (k) { to = k; api.refresh(); } } },
         icon('calendar'), h('span', 'إلى'), h('strong', longDate(to))),
-      h('div.rows', open.map((x) => checkRow(x, chosen, api.refresh))),
+      h('div.rows', open.map((x) => checkRow(x, chosen, () => api.refresh()))),
     ],
     footer: (api) => [
       h('button.btn.primary', { type: 'button', disabled: !chosen.size || to === from, onClick: () => api.close(true) }, chosen.size ? `ترحيل ${count(chosen.size, 'task')} إلى ${nearDate(to)}` : 'اختر مهمة واحدة على الأقل'),
@@ -421,7 +452,7 @@ export async function rolloverDialog(from) {
   });
   if (!(await d.closed)) return;
   await app.run((t) => T.rollover(t, [...chosen], to), {
-    onSuccess: ({ value, op }) => op && saved(`رُحّلت ${count(value, 'task')} إلى ${nearDate(to)}`, op, [{ label: 'عرض', run: () => { app.ui.view = 'board'; app.selectDate(to); } }]),
+    onSuccess: ({ value, op }) => op && saved(`رُحّلت ${count(value, 'task')} إلى ${nearDate(to)}`, op, [{ label: 'عرض', run: () => app.openDay(to) }]),
   });
 }
 

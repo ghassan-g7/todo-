@@ -4,6 +4,8 @@ import { newId } from './ids.js';
 import { toKey } from './dates.js';
 
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
+/** ترتيب الأحداث زمنياً، وأحداث العملية الواحدة حسب تسلسلها. */
+export const byTime = (a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : (a.seq ?? 0) - (b.seq ?? 0));
 export const occurrenceKey = (seriesId, date) => `${seriesId}@${date}`;
 
 export class State {
@@ -93,6 +95,7 @@ export class Mutation {
     this.opId = newId();
     this.changes = new Map();
     this.purged = new Set(); // مهام يُحذف سجلها معها نهائياً
+    this.seq = 0; // ترتيب أحداث العملية الواحدة، فلها التوقيت نفسه
   }
 
   #key(store, id) { return `${store}\n${id}`; }
@@ -166,7 +169,7 @@ export class Mutation {
   event(type, task, extra = {}) {
     const column = task.columnId ? this.get('columns', task.columnId) : null;
     const ev = {
-      id: newId(), opId: this.opId, taskId: task.id, type,
+      id: newId(), opId: this.opId, seq: this.seq++, taskId: task.id, type,
       at: this.iso, on: this.today, from: null, to: null,
       snapshot: {
         title: task.title,
