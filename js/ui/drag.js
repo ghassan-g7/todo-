@@ -1,12 +1,13 @@
 // محرك السحب: فأرة ولمس عبر Pointer Events.
 // لا يكتب شيئاً بنفسه؛ يستدعي onDrop مرة واحدة عند إفلات صالح.
+import { isRtl } from '../core/i18n.js';
 import { h, reducedMotion } from './dom.js';
 
 const LONG_PRESS = 400;
 const TOUCH_SLOP = 10;
 const MOUSE_SLOP = 5;
 const EDGE = 64;
-const TILT = -4;
+const TILT = 4; // تميل البطاقة نحو جهة بداية السطر
 
 let press = null;
 let drag = null;
@@ -114,7 +115,7 @@ function frame() {
   if (drag.dirty || scrolled) {
     drag.dirty = false;
     const { ghost, x, y, dx, dy } = drag;
-    ghost.style.transform = `translate(${x - dx}px, ${y - dy}px) rotate(${reducedMotion() ? 0 : TILT}deg)`;
+    ghost.style.transform = `translate(${x - dx}px, ${y - dy}px) rotate(${reducedMotion() ? 0 : isRtl() ? -TILT : TILT}deg)`;
     aim();
   }
   drag.raf = requestAnimationFrame(frame);

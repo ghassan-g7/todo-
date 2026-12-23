@@ -17,14 +17,15 @@
   <link rel="icon" href="icon-192.png" type="image/png">
   <link rel="apple-touch-icon" href="icon-180.png">
   <link rel="preload" href="fonts/readex-pro-arabic.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/readex-pro-latin.woff2" as="font" type="font/woff2" crossorigin>
   <script src="js/boot.js"></script>
   <link rel="stylesheet" href="css/app.css">
   <script type="module" src="js/main.js"></script>
 </head>
 <body>
-  <div id="app" aria-busy="true"><p class="loading" role="status">جارٍ تحميل مهامك…</p></div>
+  <div id="app" aria-busy="true"><p class="loading" role="status"><span class="only-ar" lang="ar">جارٍ تحميل مهامك…</span><span class="only-en" lang="en">Loading your tasks…</span></p></div>
   <div id="toasts"></div>
   <div id="live" class="sr" aria-live="polite"></div>
-  <noscript><p class="loading">يحتاج مهامي إلى تفعيل JavaScript في المتصفح.</p></noscript>
+  <noscript><p class="loading" lang="ar" dir="rtl">يحتاج مهامي إلى تفعيل JavaScript في المتصفح.</p><p class="loading" lang="en" dir="ltr">Mahami needs JavaScript to be turned on in your browser.</p></noscript>
 </body>
 </html>

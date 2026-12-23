@@ -33,7 +33,8 @@ export const app = {
     pwa: { offline: 'unknown', update: false },
   },
   get state() { return this.store.state; },
-  get prefs() { return this.state.meta.get('prefs') ?? DEFAULT_PREFS; },
+  /** تفضيلات محفوظة قبل إضافة خيار جديد تأخذ قيمته الافتراضية. */
+  get prefs() { return { ...DEFAULT_PREFS, ...this.state.meta.get('prefs') }; },
 };
 
 export function notice(id, data) {

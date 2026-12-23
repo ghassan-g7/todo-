@@ -1,4 +1,6 @@
 // شكل البيانات وقيمها الافتراضية.
+import { tr } from './i18n.js';
+
 export const APP_VERSION = '2.0.0';
 export const SCHEMA_VERSION = 1;
 export const BACKUP_FORMAT = 1;
@@ -9,20 +11,15 @@ export const PIN_LIMIT = 3;
 export const MEMORY_STORES = ['tasks', 'columns', 'labels', 'projects', 'series', 'templates', 'days', 'sessions', 'meta'];
 export const STORES = [...MEMORY_STORES, 'events', 'images'];
 
-export const COLORS = {
-  mint: 'نعناعي', purple: 'بنفسجي', amber: 'كهرماني', gray: 'رمادي',
-  red: 'أحمر', brown: 'بني', green: 'أخضر', blue: 'أزرق', pink: 'وردي', teal: 'فيروزي',
-};
+// القيم المسموحة بترتيب عرضها. أسماؤها في القاموس: color.mint و priority.high وهكذا.
+export const COLORS = ['mint', 'purple', 'amber', 'gray', 'red', 'brown', 'green', 'blue', 'pink', 'teal'];
+export const PRIORITIES = ['high', 'medium', 'low'];
+export const SORTS = ['manual', 'priority', 'due'];
+export const THEMES = ['light', 'dark', 'system'];
+export const BACKGROUNDS = ['plain', 'dusk', 'forest', 'ocean', 'sand'];
+export const ACCENTS = ['mint', 'purple', 'amber', 'blue', 'pink'];
 
-export const PRIORITIES = {
-  high: { name: 'عالية', order: 0 },
-  medium: { name: 'متوسطة', order: 1 },
-  low: { name: 'منخفضة', order: 2 },
-};
-export const NO_PRIORITY = 'بلا أولوية';
-
-export const SORTS = { manual: 'ترتيب يدوي', priority: 'حسب الأولوية', due: 'حسب الموعد النهائي' };
-
+/** الأسماء هنا جزء من البيانات المحفوظة والنسخ السابقة، فلا تتغير مع اللغة. العرض عبر columnName. */
 export const DEFAULT_COLUMNS = [
   { id: 'later', name: 'لاحقًا', role: 'later', color: 'gray', rank: 'a0' },
   { id: 'todo', name: 'للإنجاز', role: 'todo', color: 'purple', rank: 'a1' },
@@ -30,8 +27,19 @@ export const DEFAULT_COLUMNS = [
   { id: 'done', name: 'منجزة', role: 'done', color: 'mint', rank: 'a3' },
 ].map((c) => ({ ...c, collapsed: false, sort: 'manual' }));
 
+/** اسم العمود كما يُعرض: المدمج يُترجم ما لم يسمّه المستخدم، والمخصص يبقى كما كُتب. */
+export const columnName = (column) => {
+  if (!column) return '';
+  const builtin = !column.renamed && DEFAULT_COLUMNS.find((c) => c.id === column.id);
+  return builtin && builtin.name === column.name ? tr(`column.${column.id}`) : column.name;
+};
+
+/** العمود كما كان وقت الحدث، حتى لو حُذف أو تغيّر اسمه بعده. */
+export const columnThen = ({ snapshot: s }) => columnName({ id: s.columnId, name: s.columnName, renamed: s.columnRenamed });
+
 export const DEFAULT_PREFS = {
   id: 'prefs',
+  language: 'ar',       // ar | en | system
   theme: 'dark',        // dark | light | system
   background: 'plain',  // plain | dusk | forest | sand | ocean
   accent: 'mint',
@@ -40,9 +48,6 @@ export const DEFAULT_PREFS = {
   systemNotifications: false,
   lastActiveDay: null,
 };
-
-export const BACKGROUNDS = { plain: 'الأساسية', dusk: 'غسق', forest: 'غابة', ocean: 'محيط', sand: 'رمال' };
-export const ACCENTS = { mint: 'نعناعي', purple: 'بنفسجي', amber: 'كهرماني', blue: 'أزرق', pink: 'وردي' };
 
 export const emptyTask = () => ({
   title: '', description: '',
@@ -55,14 +60,15 @@ export const emptyTask = () => ({
   archivedAt: null, deletedAt: null, rev: 0,
 });
 
-/** خطأ متوقّع يُعرض للمستخدم كما هو. */
+/** خطأ متوقّع يُعرض للمستخدم. رسالته مفتاح في القاموس، فتُقرأ باللغة الحالية. */
 export class UserError extends Error {
-  constructor(message) { super(message); this.name = 'UserError'; }
+  constructor(key, params) { super(); this.name = 'UserError'; this.key = key; this.params = params; }
+  get message() { return tr(this.key, this.params); }
 }
 
 export function cleanTitle(value) {
   const title = String(value ?? '').trim();
-  if (!title) throw new UserError('اكتب عنوان المهمة أولًا');
+  if (!title) throw new UserError('error.title');
   return title;
 }
 

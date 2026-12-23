@@ -14,9 +14,10 @@ export const isOverdue = (state, task, now = new Date()) =>
 export const steps = (task) => [task.checklist.filter((s) => s.done).length, task.checklist.length];
 
 const dueValue = (task) => (task.due ? dueMoment(task.due).getTime() : Infinity);
+const urgency = (task) => (PRIORITIES.includes(task.priority) ? PRIORITIES.indexOf(task.priority) : PRIORITIES.length);
 export const sorters = {
   manual: byRank,
-  priority: (a, b) => (PRIORITIES[a.priority]?.order ?? 9) - (PRIORITIES[b.priority]?.order ?? 9) || byRank(a, b),
+  priority: (a, b) => urgency(a) - urgency(b) || byRank(a, b),
   due: (a, b) => (dueValue(a) === dueValue(b) ? byRank(a, b) : dueValue(a) - dueValue(b)),
 };
 

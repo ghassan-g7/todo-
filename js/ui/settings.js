@@ -1,34 +1,74 @@
-// الإعدادات: المظهر والتنظيم والتنبيهات والنسخ الاحتياطي والعمل دون اتصال.
+// الإعدادات: اللغة والمظهر والتنظيم والتنبيهات والنسخ الاحتياطي والعمل دون اتصال.
+import { language, tr, tx } from '../core/i18n.js';
 import { ACCENTS, APP_VERSION, BACKGROUNDS, COLORS, DEFAULT_PREFS } from '../core/schema.js';
-import { count, digits, duration } from '../core/text.js';
+import { byName, count, digits, duration, num } from '../core/text.js';
 import { deleteTag, saveTag, setPrefs } from '../app/organize.js';
 import { readLegacy } from '../data/legacy.js';
 import { app } from './ctx.js';
 import { h, icon, iconButton } from './dom.js';
 import { confirm, openDialog, promptText, toast } from './overlay.js';
-import { saved } from './commands.js';
+import { saved, swatches } from './commands.js';
 import { checkForUpdate, installApp } from './pwa.js';
 import { confirmPersist, downloadLegacy, exportBackup, importFile, legacyDialog } from './transfer.js';
 
 const LOOK = ['theme', 'background', 'accent', 'dayView'];
 const pref = (fields) => app.run((t) => setPrefs(t, fields));
 
-const segment = (label, key, options) => h('div.setting', h('span', label), h('div.seg', { role: 'group', 'aria-label': label },
-  Object.entries(options).map(([k, name]) => h('button', { type: 'button', 'aria-pressed': String(app.prefs[key] === k), onClick: () => pref({ [key]: k }) }, name))));
+/* ---------- اللغة والمظهر ---------- */
 
-function manage(store, noun) {
-  const all = [...app.state[store].values()].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+/** اسم كل لغة بلغتها نفسها، فيعرفه صاحبها مهما كانت لغة الواجهة الآن. */
+const NATIVE = { ar: 'العربية', en: 'English' };
+const LANGUAGE_CARDS = [
+  { value: 'ar', mark: () => h('span.glyph', { lang: 'ar' }, 'ع'), name: () => h('span', { lang: 'ar', dir: 'rtl' }, NATIVE.ar) },
+  { value: 'en', mark: () => h('span.glyph', { lang: 'en' }, 'En'), name: () => h('span', { lang: 'en', dir: 'ltr' }, NATIVE.en) },
+  { value: 'system', mark: () => icon('globe'), name: () => tr('settings.languageSystem') },
+];
+const THEME_CARDS = [
+  { value: 'light', mark: () => icon('sun'), name: () => tr('settings.themeLight') },
+  { value: 'dark', mark: () => icon('moon'), name: () => tr('settings.themeDark') },
+  { value: 'system', mark: () => icon('device'), name: () => tr('settings.themeSystem') },
+];
+
+const choices = (key, label, cards) => h('fieldset.choices', { 'data-key': `pick-${key}` }, h('legend', label),
+  h('div.choice-row', cards.map(({ value, mark, name }) => h('label.choice', { 'data-key': value },
+    h('input', { type: 'radio', name: `pref-${key}`, value, checked: app.prefs[key] === value, 'data-focus': `${key}-${value}`, onChange: () => pref({ [key]: value }) }),
+    h('span.choice-mark', { 'aria-hidden': 'true' }, mark()), h('span.choice-name', name()), icon('check', 'choice-tick')))));
+
+const setting = (label, control) => h('div.setting', h('span', label), control);
+
+function lookSection(prefs) {
+  const theme = document.documentElement.dataset.theme;
+  const views = tr('settings.dayView');
+  return [
+    choices('language', tr('settings.language'), LANGUAGE_CARDS),
+    h('small', { 'data-key': 'language-note' }, prefs.language === 'system' ? tr('settings.languageNow', { language: NATIVE[language()] }) : tr('settings.languageNote')),
+    choices('theme', tr('settings.theme'), THEME_CARDS),
+    prefs.theme === 'system' && h('small', { 'data-key': 'theme-note' }, tr('settings.themeNow', { theme: tr(theme === 'light' ? 'settings.themeLight' : 'settings.themeDark') })),
+    setting(tr('settings.accent'), swatches(ACCENTS, prefs.accent, (accent) => pref({ accent }), { label: tr('settings.accent') })),
+    setting(tr('settings.background'), swatches(BACKGROUNDS, prefs.background, (background) => pref({ background }), { label: tr('settings.background'), names: 'background' })),
+    setting(views, h('div.seg', { role: 'group', 'aria-label': views }, ['board', 'list'].map((k) =>
+      h('button', { type: 'button', 'aria-pressed': String(prefs.dayView === k), onClick: () => pref({ dayView: k }) }, icon(k), tr(`settings.${k}`))))),
+    h('div.field-row',
+      h('button.btn', { type: 'button', disabled: LOOK.every((k) => prefs[k] === DEFAULT_PREFS[k]), onClick: () => pref(Object.fromEntries(LOOK.map((k) => [k, DEFAULT_PREFS[k]]))) }, tr('settings.resetLook')),
+      h('small', tr('settings.resetNote'))),
+  ];
+}
+
+/* ---------- التنظيم ---------- */
+
+function manage(store, none) {
+  const all = [...app.state[store].values()].sort(byName);
   const uses = (id) => [...app.state.tasks.values()].filter((x) => (store === 'labels' ? x.labels.includes(id) : x.projectId === id)).length;
   return [
-    !all.length && h('small', `لا توجد ${noun} بعد. أضفها من تفاصيل أي مهمة.`),
+    !all.length && h('small', none),
     h('ul.manage', all.map((x) => h('li', { 'data-key': x.id },
-      h('select.color-pick', { 'aria-label': `لون ${x.name}`, value: x.color, 'data-color': x.color, onChange: (e) => app.run((t) => saveTag(t, store, { ...x, color: e.target.value })) },
-        Object.entries(COLORS).map(([k, name]) => h('option', { value: k, selected: k === x.color }, name))),
+      h('select.color-pick', { 'aria-label': tr('settings.colorOf', { name: x.name }), value: x.color, 'data-color': x.color, onChange: (e) => app.run((t) => saveTag(t, store, { ...x, color: e.target.value })) },
+        COLORS.map((k) => h('option', { value: k, selected: k === x.color }, tr(`color.${k}`)))),
       h('span.grow.named', h('span', { dir: 'auto' }, x.name), h('small', count(uses(x.id), 'task'))),
-      iconButton('edit', `إعادة تسمية ${x.name}`, { onClick: async () => { const name = await promptText({ title: 'إعادة تسمية', label: 'الاسم', value: x.name }); if (name) await app.run((t) => saveTag(t, store, { ...x, name })); } }),
-      iconButton('trash', `حذف ${x.name}`, { onClick: async () => {
-        if (await confirm(`حذف «${x.name}»`, `ستُزال من ${count(uses(x.id), 'task')}. المهام نفسها لا تُحذف.`, 'حذف', true)) {
-          await app.run((t) => deleteTag(t, store, x.id), { onSuccess: ({ op }) => saved(`حُذفت «${x.name}»`, op) });
+      iconButton('edit', tr('settings.renameItem', { name: x.name }), { onClick: async () => { const name = await promptText({ title: tx('settings.renameTitle'), label: tx('common.name'), value: x.name }); if (name) await app.run((t) => saveTag(t, store, { ...x, name })); } }),
+      iconButton('trash', tr('settings.deleteItem', { name: x.name }), { onClick: async () => {
+        if (await confirm(tx('settings.deleteTitle', { name: x.name }), tx('settings.deleteText', { tasks: () => count(uses(x.id), 'task') }), tx('common.delete'), true)) {
+          await app.run((t) => deleteTag(t, store, x.id), { onSuccess: ({ op }) => saved(tx('settings.deleted', { name: x.name }), op) });
         }
       } })))),
   ];
@@ -36,19 +76,13 @@ function manage(store, noun) {
 
 async function toggleNotifications(on) {
   if (!on) { await pref({ systemNotifications: false }); return; }
-  if (!('Notification' in window)) { toast('هذا المتصفح لا يدعم إشعارات النظام. تبقى التنبيهات داخل التطبيق', { kind: 'error' }); return; }
+  if (!('Notification' in window)) { toast(tx('settings.notifyUnsupported'), { kind: 'error' }); return; }
   const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
   if (permission === 'granted') await pref({ systemNotifications: true });
-  else { toast('لم يُمنح إذن الإشعارات. تبقى التنبيهات داخل التطبيق', { kind: 'error' }); app.render(); }
+  else { toast(tx('settings.notifyDenied'), { kind: 'error' }); app.render(); }
 }
 
-const OFFLINE = {
-  ready: ['check', 'جاهز للعمل دون اتصال'],
-  preparing: ['download', 'يجري تجهيز العمل دون اتصال…'],
-  failed: ['alert', 'لم يكتمل تجهيز العمل دون اتصال. ستُعاد المحاولة عند الاتصال'],
-  unsupported: ['alert', 'هذا المتصفح لا يدعم العمل دون اتصال'],
-  unknown: ['clock', 'يجري التحقق…'],
-};
+const OFFLINE_ICON = { ready: 'check', preparing: 'download', failed: 'alert', unsupported: 'alert', unknown: 'clock' };
 
 export function openSettings() {
   let usage = null;
@@ -57,50 +91,43 @@ export function openSettings() {
     try { usage = (await navigator.storage?.estimate?.())?.usage ?? null; persisted = (await navigator.storage?.persisted?.()) ?? null; } catch { /* المتصفح لا يوفّر القياس */ }
     d.refresh();
   };
-  const sec = (name, title, ...content) => h('section.form-sec', { 'data-key': title }, h('h3', icon(name), title), content);
+  const sec = (name, title, ...content) => h('section.form-sec', { 'data-key': name }, h('h3', icon(name), title), content);
 
   const d = openDialog({
-    title: 'الإعدادات', className: 'settings',
+    title: tx('nav.settings'), className: 'settings',
     render: () => {
       const { prefs, state, ui } = app;
-      const [glyph, text] = OFFLINE[ui.pwa.offline];
       const hasOld = !!readLegacy();
       const templates = [...state.templates.values()];
       return [
-        sec('sun', 'المظهر',
-          segment('السمة', 'theme', { dark: 'داكنة', light: 'فاتحة', system: 'حسب الجهاز' }),
-          segment('عرض اليوم', 'dayView', { board: 'لوحة', list: 'قائمة' }),
-          h('div.setting', h('span', 'الخلفية'), h('div.swatches', { role: 'group', 'aria-label': 'الخلفية' }, Object.entries(BACKGROUNDS).map(([k, name]) => h('button.swatch.bg', { type: 'button', 'data-bg-sample': k, 'aria-label': name, title: name, 'aria-pressed': String(prefs.background === k), onClick: () => pref({ background: k }) })))),
-          h('div.setting', h('span', 'اللون المميز'), h('div.swatches', { role: 'group', 'aria-label': 'اللون المميز' }, Object.entries(ACCENTS).map(([k, name]) => h('button.swatch', { type: 'button', 'data-color': k, 'aria-label': name, title: name, 'aria-pressed': String(prefs.accent === k), onClick: () => pref({ accent: k }) })))),
-          h('button.btn', { type: 'button', disabled: LOOK.every((k) => prefs[k] === DEFAULT_PREFS[k]), onClick: () => pref(Object.fromEntries(LOOK.map((k) => [k, DEFAULT_PREFS[k]]))) }, 'استعادة المظهر الافتراضي'),
-          h('small', 'استعادة المظهر لا تغيّر مهامك.')),
-        sec('download', 'النسخ الاحتياطي',
-          h('p', 'بياناتك محفوظة في هذا المتصفح على هذا الجهاز فقط، ولكل متصفح وجهاز نسخته المستقلة. مسح بيانات الموقع أو تغيير الجهاز قد يفقدك الوصول إليها. احتفظ بنسخة احتياطية، واستخدمها لنقل بياناتك يدويًا.'),
+        sec('globe', tr('settings.look'), lookSection(prefs)),
+        sec('download', tr('settings.backup'),
+          h('p', tr('settings.backupText')),
           h('div.field-row',
-            h('button.btn.primary', { type: 'button', onClick: () => exportBackup() }, icon('download'), 'تنزيل نسخة احتياطية'),
-            h('label.btn.file', icon('upload'), 'استعادة من ملف', h('input.sr', { type: 'file', accept: '.json,application/json', 'data-role': 'import', onChange: (e) => { const [file] = e.target.files; e.target.value = ''; if (file) importFile(file); } }))),
+            h('button.btn.primary', { type: 'button', onClick: () => exportBackup() }, icon('download'), tr('settings.export')),
+            h('label.btn.file', icon('upload'), tr('settings.import'), h('input.sr', { type: 'file', accept: '.json,application/json', 'data-role': 'import', onChange: (e) => { const [file] = e.target.files; e.target.value = ''; if (file) importFile(file); } }))),
           hasOld && h('div.field-row',
-            h('button.btn', { type: 'button', onClick: () => legacyDialog(readLegacy()) }, 'استيراد القائمة السابقة'),
-            h('button.btn', { type: 'button', onClick: () => downloadLegacy() }, 'تنزيل القائمة السابقة'))),
-        sec('wifi', 'العمل دون اتصال والتخزين',
-          h('p.status-line', { role: 'status', 'data-state': ui.pwa.offline }, icon(glyph), text),
-          usage !== null && h('small', `المساحة المستخدمة: ${digits((usage / 1048576).toFixed(1).replace('.', '٫'))} ميغابايت`),
+            h('button.btn', { type: 'button', onClick: () => legacyDialog(readLegacy()) }, tr('settings.oldImport')),
+            h('button.btn', { type: 'button', onClick: () => downloadLegacy() }, tr('settings.oldDownload')))),
+        sec('wifi', tr('settings.offline'),
+          h('p.status-line', { role: 'status', 'data-state': ui.pwa.offline }, icon(OFFLINE_ICON[ui.pwa.offline]), tr(`offline.${ui.pwa.offline}`)),
+          usage !== null && h('small', tr('settings.usage', { size: num(usage / 1048576) })),
           h('div.field-row',
-            persisted === false && h('button.btn', { type: 'button', onClick: async () => { await confirmPersist(); measure(); } }, 'تثبيت التخزين'),
-            persisted === true && h('small', 'التخزين مثبّت ولن يحذفه المتصفح تلقائيًا.'),
-            h('button.btn', { type: 'button', onClick: checkForUpdate }, 'التحقق من تحديث'),
-            ui.pwa.install && h('button.btn', { type: 'button', onClick: installApp }, icon('download'), 'تثبيت التطبيق'))),
-        sec('bell', 'التنبيهات والتركيز',
-          h('label.switch', h('input', { type: 'checkbox', checked: prefs.systemNotifications, onChange: (e) => toggleNotifications(e.target.checked) }), h('span', 'إشعارات النظام أثناء تشغيل التطبيق')),
-          h('small', 'التنبيهات تعمل محليًا أثناء تشغيل مهامي. لا نضمن وصولها عندما يكون التطبيق مغلقًا، وسترى ملخص ما فاتك عند عودتك.'),
-          h('div.setting', h('span', 'مدة جلسة التركيز'), h('div.chips', [15, 25, 45, 60].map((m) => h('button.chip', { type: 'button', 'aria-pressed': String(prefs.focusMinutes === m), onClick: () => pref({ focusMinutes: m }) }, duration(m)))))),
-        sec('filter', 'التسميات', manage('labels', 'تسميات')),
-        sec('board', 'المشاريع', manage('projects', 'مشاريع')),
-        sec('template', 'القوالب',
-          !templates.length && h('small', 'لا توجد قوالب بعد. احفظ أي مهمة كقالب من قائمتها.'),
+            persisted === false && h('button.btn', { type: 'button', onClick: async () => { await confirmPersist(); measure(); } }, tr('settings.persist')),
+            persisted === true && h('small', tr('settings.persisted')),
+            h('button.btn', { type: 'button', onClick: checkForUpdate }, tr('settings.update')),
+            ui.pwa.install && h('button.btn', { type: 'button', onClick: installApp }, icon('download'), tr('settings.install')))),
+        sec('bell', tr('settings.alerts'),
+          h('label.switch', h('input', { type: 'checkbox', checked: prefs.systemNotifications, onChange: (e) => toggleNotifications(e.target.checked) }), h('span', tr('settings.notify'))),
+          h('small', tr('settings.notifyNote')),
+          setting(tr('settings.focusLength'), h('div.chips', { role: 'group', 'aria-label': tr('settings.focusLength') }, [15, 25, 45, 60].map((m) => h('button.chip', { type: 'button', 'aria-pressed': String(prefs.focusMinutes === m), onClick: () => pref({ focusMinutes: m }) }, duration(m)))))),
+        sec('filter', tr('settings.labels'), manage('labels', tr('settings.noLabels'))),
+        sec('board', tr('settings.projects'), manage('projects', tr('settings.noProjects'))),
+        sec('template', tr('settings.templates'),
+          !templates.length && h('small', tr('settings.noTemplates')),
           h('ul.manage', templates.map((x) => h('li', { 'data-key': x.id }, icon('template'), h('span.grow', { dir: 'auto' }, x.name),
-            iconButton('trash', `حذف القالب ${x.name}`, { onClick: () => app.run((t) => t.delete('templates', x.id), { onSuccess: ({ op }) => saved('حُذف القالب', op) }) }))))),
-        h('p.about', { 'data-key': 'about' }, `مهامي، الإصدار ${digits(APP_VERSION)}. لا حساب ولا خادم: كل بياناتك على جهازك.`),
+            iconButton('trash', tr('settings.deleteTemplate', { name: x.name }), { onClick: () => app.run((t) => t.delete('templates', x.id), { onSuccess: ({ op }) => saved(tx('settings.templateDeleted'), op) }) }))))),
+        h('p.about', { 'data-key': 'about' }, tr('app.about', { version: digits(APP_VERSION) })),
       ];
     },
   });

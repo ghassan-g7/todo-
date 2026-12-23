@@ -1,4 +1,5 @@
 // عامل الخدمة: جاهزية العمل دون اتصال وعرض التحديث في لحظة آمنة.
+import { tr, tx } from '../core/i18n.js';
 import { app, notice } from './ctx.js';
 import { announce, toast } from './overlay.js';
 
@@ -15,7 +16,7 @@ const setOffline = (value) => {
 
 function offer() {
   app.ui.pwa.update = true;
-  notice('update', { text: 'تحديث متاح', action: 'تحديث الآن', run: applyUpdate });
+  notice('update', { text: tx('update.ready'), action: tx('update.now'), run: applyUpdate });
 }
 
 /** التحديث المنتظر يعني أن كل ملفاته اكتمل تنزيلها. */
@@ -25,7 +26,7 @@ function watch(worker, hadController) {
       setTimeout(() => { if (registration.waiting) offer(); }, 600);
     }
     if (worker.state === 'activated') {
-      if (app.ui.pwa.offline !== 'ready' && !hadController) toast('مهامي جاهز للعمل دون اتصال');
+      if (app.ui.pwa.offline !== 'ready' && !hadController) toast(tx('offline.toast'));
       setOffline('ready');
     }
     if (worker.state === 'redundant' && !registration.active) setOffline('failed');
@@ -36,18 +37,18 @@ export function applyUpdate() {
   if (!registration?.waiting) { location.reload(); return; }
   applying = true;
   app.savePlace();
-  announce('يجري التحديث');
+  announce(tr('update.running'));
   registration.waiting.postMessage('activate');
 }
 
 export async function checkForUpdate() {
-  if (!registration) { toast('التحديثات غير متاحة في هذا المتصفح', { kind: 'error' }); return; }
+  if (!registration) { toast(tx('update.unavailable'), { kind: 'error' }); return; }
   try {
     await registration.update();
     if (registration.waiting) offer();
-    else if (!registration.installing) toast('أنت تستخدم أحدث إصدار');
+    else if (!registration.installing) toast(tx('update.latest'));
   } catch {
-    toast('تعذّر التحقق من التحديث. الإصدار الحالي يعمل كالمعتاد', { kind: 'error' });
+    toast(tx('update.failed'), { kind: 'error' });
   }
 }
 
@@ -73,7 +74,7 @@ export async function initPwa() {
   const { serviceWorker } = navigator;
   serviceWorker.addEventListener('controllerchange', () => {
     if (applying) { location.reload(); return; }
-    if (app.ui.pwa.update) notice('update', { text: 'حُدّث التطبيق في نافذة أخرى', action: 'إعادة التحميل', run: () => { app.savePlace(); location.reload(); } });
+    if (app.ui.pwa.update) notice('update', { text: tx('update.elsewhere'), action: tx('update.reload'), run: () => { app.savePlace(); location.reload(); } });
   });
   try {
     const hadController = !!serviceWorker.controller;

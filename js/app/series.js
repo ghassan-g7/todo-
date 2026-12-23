@@ -22,14 +22,14 @@ export function seriesFields(task, columnId = null) {
 const dueFor = (fields, date) => (fields.due ? { date: addDays(date, fields.due.offset), time: fields.due.time } : null);
 
 export function checkRule(rule, start) {
-  if (rule.freq === 'weekly' && !rule.weekdays?.length) throw new UserError('اختر يومًا واحدًا على الأقل للتكرار الأسبوعي');
-  if (rule.end && rule.end < start) throw new UserError('تاريخ نهاية التكرار يسبق بدايته');
+  if (rule.freq === 'weekly' && !rule.weekdays?.length) throw new UserError('error.repeatDays');
+  if (rule.end && rule.end < start) throw new UserError('error.repeatEnd');
   return rule;
 }
 
 /** يحوّل مهمة قائمة إلى أول نسخة في سلسلة جديدة. */
 export function startSeries(t, task, rule) {
-  if (!task.date) throw new UserError('حدّد يومًا للمهمة قبل تكرارها');
+  if (!task.date) throw new UserError('error.repeatNeedsDay');
   checkRule(rule, task.date);
   const role = t.get('columns', task.columnId)?.role;
   const series = t.put('series', {

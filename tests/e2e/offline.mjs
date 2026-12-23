@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { answer, assert, at, board, btn, card, cardMenu, choose, dayCell, DESIGN, disk, drag, eq, goDay, heading, inside, OUT, pick, press, quickAdd, ready, reload, saved, saves, seed, settle, titles, toastDo, toasts, topDialog, TUE, WED } from './lib.mjs';
+import { answer, assert, at, board, btn, card, cardMenu, choose, dayCell, DESIGN, disk, drag, eq, goDay, heading, inside, OUT, pick, press, quickAdd, ready, reload, saved, saves, say, seed, settle, titles, toastDo, toasts, topDialog, TUE, until, WED } from './lib.mjs';
 import { ROOT, serve } from './server.mjs';
 
 const SITE = ['index.html', 'manifest.json', 'service-worker.js', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png', 'css', 'fonts', 'js', 'tools'];
@@ -29,7 +29,7 @@ async function site(context, root) {
   const ctx = await context({ sw: 'allow', home: server.url });
   return { server, ctx, publish: (dir) => { server.root = dir; server.override = null; } };
 }
-const offlineReady = async (page) => { await page.waitForFunction(async () => { const reg = await navigator.serviceWorker.getRegistration(); return reg?.active?.state === 'activated' && !!navigator.serviceWorker.controller; }); };
+const offlineReady = async (page) => { await until(page, async () => { const reg = await navigator.serviceWorker.getRegistration(); return reg?.active?.state === 'activated' && !!navigator.serviceWorker.controller; }); };
 const stores = (page) => page.evaluate(() => caches.keys());
 const version = (dir) => readFileSync(join(dir, 'service-worker.js'), 'utf8').match(/VERSION = '(\w+)'/)?.[1];
 const askUpdate = async (page) => { await btn(page, 'الإعدادات').click(); await topDialog(page).getByRole('button', { name: 'التحقق من تحديث' }).click(); };
@@ -96,6 +96,56 @@ export default {
     return `كل الطلبات GET لملفات ثابتة (${requests.length})، وصفر طلبات أثناء العمل دون اتصال والخادم مطفأ`;
   },
 
+  '16ب اللغتان دون اتصال، والتحديث من الواجهة الإنجليزية': async ({ context, open }) => {
+    const v1 = build('lang1');
+    const v2 = build('lang2', { 'css/app.css': (s) => `${s}\n/* v2 */\n` });
+    const { server, ctx, publish } = await site(context, v1);
+    let page = await open({ ctx, url: server.url });
+    await offlineReady(page);
+    await seed(page, DESIGN);
+    const stage = await board(page);
+    await ctx.setOffline(true);
+    const before = server.log.length;
+    await page.close();
+    // كل لغة تُختار وتُفتح من جديد دون اتصال
+    const opened = async (lang) => {
+      eq(await page.evaluate(() => [document.documentElement.lang, document.documentElement.dir]), lang === 'en' ? ['en', 'ltr'] : ['ar', 'rtl']);
+      eq([await heading(page), await board(page)], [lang === 'en' ? 'Tuesday, November 10' : 'الثلاثاء، ١٠ نوفمبر', stage]);
+      ok(await page.evaluate(async (text) => { await document.fonts.load("600 20px 'Readex Pro'", text); return document.fonts.check("600 20px 'Readex Pro'", text); }, lang === 'en' ? 'Tasks' : 'مهام'), 'الخط من الجهاز');
+    };
+    page = await open({ ctx, url: server.url });
+    let now = 'ar';
+    for (const lang of ['en', 'ar', 'en']) {
+      await btn(page, say(now)('nav.settings')).click();
+      await page.locator(`[data-key="pick-language"] input[value="${lang}"]`).check();
+      await saves(page);
+      now = lang;
+      await topDialog(page).getByText(say(lang)('offline.ready')).waitFor();
+      await page.close();
+      page = await open({ ctx, url: server.url });
+      await opened(lang);
+    }
+    await quickAdd(page, 'todo', 'Added offline');
+    // محاكاة انقطاع الشبكة لا تشمل فحص المتصفح نفسه لملف عامل الخدمة. اختبار ١٦ يطفئ الخادم كليًا
+    eq(server.log.slice(before).filter((r) => !r.path.endsWith('/service-worker.js')), [], 'لم يُطلب أي ملف من التطبيق');
+    // تحديث يُعرض ويُثبَّت بالإنجليزية، واللغة والبيانات باقية
+    await ctx.setOffline(false);
+    publish(v2);
+    await btn(page, 'Settings').click();
+    await topDialog(page).getByRole('button', { name: 'Check for updates' }).click();
+    await page.keyboard.press('Escape');
+    await page.waitForSelector('.notice >> text=An update is available');
+    await Promise.all([page.waitForEvent('load'), btn(page, 'Update now').click()]);
+    await ready(page);
+    await settle(page);
+    await until(page, async (name) => { const k = await caches.keys(); return k.length === 1 && k[0] === name; }, `mahami-${version(v2)}`);
+    eq([await heading(page), (await titles(page, 'todo')).at(-1)], ['Tuesday, November 10', 'Added offline']);
+    await ctx.setOffline(true);
+    await server.close();
+    await reload(page);
+    eq([await heading(page), (await titles(page, 'todo')).at(-1)], ['Tuesday, November 10', 'Added offline'], 'الإصدار الجديد يعمل بالإنجليزية والخادم مطفأ');
+  },
+
   '17 تحديث فاشل ثم إصدار سليم': async ({ context, open }) => {
     const v1 = build('v1');
     const v2 = build('v2', { 'index.html': (s) => s.replace('<title>مهامي</title>', '<title>مهامي ٢</title>') });
@@ -107,8 +157,9 @@ export default {
     publish(v2);
     server.override = (file) => (file === '/js/ui/drag.js' ? { status: 404, type: 'text/html', body: '<h1>404</h1>' } : null);
     await askUpdate(page);
-    await page.waitForFunction(async () => { const r = await navigator.serviceWorker.getRegistration(); return !r.installing; });
-    await page.waitForTimeout(900);
+    await until(page, async () => { const r = await navigator.serviceWorker.getRegistration(); return !r.installing; });
+    await until(page, async () => (await caches.keys()).length === 1);
+    await page.waitForTimeout(900); // لا يعود مخزن ناقص بعد التنظيف
     await page.keyboard.press('Escape');
     eq(await stores(page), [`mahami-${version(v1)}`], 'المخزن السليم وحده باقٍ');
     eq(await page.locator('.notice').count(), 0, 'لا يُعرض تحديث ناقص');
@@ -179,7 +230,7 @@ export default {
     await answer(page, 'استيراد ٣ مهام');
     const order = JSON.parse(source).filter((x) => !x.done).map((x) => x.text);
     eq([await titles(page, 'todo'), await titles(page, 'done')], [order, ['ثانية "بين اقتباس"']]);
-    await page.waitForFunction(async (name) => { const k = await caches.keys(); return k.length === 1 && k[0] === name; }, `mahami-${version(next)}`);
+    await until(page, async (name) => { const k = await caches.keys(); return k.length === 1 && k[0] === name; }, `mahami-${version(next)}`);
     await quickAdd(page, 'todo', 'أضيفت في V2');
     const data = async (p) => { const d = await disk(p); return d.tasks.map((x) => [x.id, x.title, x.columnId]).sort(); };
     const before = await data(page);
@@ -192,7 +243,7 @@ export default {
     publish(old);
     await tenMinutesLater();
     await page.evaluate(async () => { const r = await navigator.serviceWorker.getRegistration(); await r.update(); });
-    await page.waitForFunction(async () => (await caches.keys()).includes('todo-cache-v4'));
+    await until(page, async () => (await caches.keys()).includes('todo-cache-v4'));
     await page.close();
     page = await ctx.newPage();
     await page.goto(server.url);

@@ -1,7 +1,7 @@
 // قواعد التكرار. السلسلة مقاطع زمنية: «هذه وما بعدها» يضيف مقطعاً جديداً ولا يمس الماضي.
 import { addDays, daysInMonth, diffDays, parseKey, weekday } from './dates.js';
-import { DAY_NAMES } from './dates.js';
-import { digits, shortDate } from './text.js';
+import { tr } from './i18n.js';
+import { dayNames, listText, num, shortDate } from './text.js';
 
 export function matches(rule, from, date) {
   if (!rule || date < from || (rule.end && date > rule.end)) return false;
@@ -36,13 +36,13 @@ export function occurrencesBetween(series, start, end) {
 }
 
 export function ruleText(rule) {
-  if (!rule) return 'بلا تكرار';
-  let text = 'يوميًا';
-  if (rule.freq === 'weekly') {
-    text = rule.weekdays.length === 7 ? 'يوميًا'
-      : `أسبوعيًا: ${[...rule.weekdays].sort((a, b) => a - b).map((d) => DAY_NAMES[d]).join('، ')}`;
+  if (!rule) return tr('repeat.textNone');
+  let text = tr('repeat.textDaily');
+  if (rule.freq === 'weekly' && rule.weekdays.length < 7) {
+    const names = dayNames();
+    text = tr('repeat.textWeekly', { days: listText([...rule.weekdays].sort((a, b) => a - b).map((d) => names[d])) });
   } else if (rule.freq === 'monthly') {
-    text = `شهريًا، يوم ${digits(rule.monthDay)}`;
+    text = tr('repeat.textMonthly', { day: num(rule.monthDay) });
   }
-  return rule.end ? `${text} حتى ${shortDate(rule.end)}` : text;
+  return rule.end ? tr('repeat.textUntil', { rule: text, date: shortDate(rule.end) }) : text;
 }

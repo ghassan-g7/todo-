@@ -1,8 +1,5 @@
 // التواريخ المحلية (Gregorian). يوم العمل نص YYYY-MM-DD ولا يُشتق أبداً من UTC.
 
-export const DAY_NAMES = ['الأحد', 'الإثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت'];
-export const MONTH_NAMES = ['يناير', 'فبراير', 'مارس', 'أبريل', 'مايو', 'يونيو', 'يوليو', 'أغسطس', 'سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'];
-
 const pad = (n, len = 2) => String(n).padStart(len, '0');
 
 export const makeKey = (y, m, d) => `${pad(y, 4)}-${pad(m)}-${pad(d)}`;

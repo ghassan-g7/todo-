@@ -215,7 +215,14 @@ export default {
     await topDialog(page).getByRole('button', { name: '٤٥ دقيقة' }).click();
     await answer(page, 'ابدأ');
     const clock = async () => { const [m, s] = (await page.locator('.focus-clock').textContent()).replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660).split(':').map(Number); return m * 60 + s; };
-    const near = async (want, why) => { const got = await clock(); assert.ok(Math.abs(got - want) <= 3, `${why}: ${got} بدل ${want}`); };
+    // المتوقع من ساعة الصفحة نفسها، فلا يؤثر بطء الجهاز أثناء الاختبار. round: الرقم التقريبي للقارئ
+    const now = () => page.evaluate(() => Date.now());
+    const began = await now();
+    let rested = 0;
+    const near = async (round, why, ran = null) => {
+      const [got, want] = [await clock(), 45 * 60 - ((ran ?? await now()) - began - rested) / 1000];
+      assert.ok(Math.abs(got - want) <= 2 && Math.abs(got - round) <= 30, `${why}: ${got} بدل ${want}`);
+    };
     await page.clock.fastForward(10 * 60_000);
     await page.clock.runFor(1100);
     await near(35 * 60, 'بعد عشر دقائق');
@@ -225,11 +232,13 @@ export default {
     await cardMenu(page, 'مهمة د', 'بدء جلسة تركيز');
     assert.match(await toasts(page), /جلسة تركيز جارية/);
     await btn(page, 'إيقاف مؤقت').click();
+    const paused = await now();
     await saves(page);
     await page.clock.fastForward(30 * 60_000); // الاستراحة لا تُحسب
     await page.clock.runFor(1100);
-    await near(35 * 60, 'أثناء الإيقاف');
+    await near(35 * 60, 'أثناء الإيقاف', paused);
     await btn(page, 'استئناف').click();
+    rested = await now() - paused;
     await saves(page);
     await page.clock.fastForward(5 * 60_000);
     await page.clock.runFor(1100);

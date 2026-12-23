@@ -1,15 +1,16 @@
 // حوار تفاصيل المهمة. كل التعديلات مسودة حتى «حفظ»، والمسودة تنجو من الإغلاق المفاجئ.
-import { isKey, toKey, weekday, DAY_NAMES } from '../core/dates.js';
+import { isKey, toKey, weekday } from '../core/dates.js';
+import { parts, tr, tx } from '../core/i18n.js';
 import { newId } from '../core/ids.js';
 import { ruleText, segmentOn } from '../core/recurrence.js';
-import { brief, digits, duration, latinDigits, longDate, momentText, timeText } from '../core/text.js';
+import { brief, byName, dayNames, digits, duration, hourText, latinDigits, longDate, momentText, num } from '../core/text.js';
 import { safeUrl, UserError } from '../core/schema.js';
 import { columns, focusSecondsFor, isDone } from '../core/query.js';
 import { placeTask, updateTask } from '../app/tasks.js';
 import { saveTag, useTemplate, templateFields } from '../app/organize.js';
 import { checkRule, editSeriesFrom, startSeries, stopSeriesFrom } from '../app/series.js';
 import { prepareImage } from '../data/images.js';
-import { COLORS, NO_PRIORITY, PRIORITIES } from './exports.js';
+import { COLORS, columnName, columnThen, PRIORITIES } from './exports.js';
 import { app } from './ctx.js';
 import { h, icon, iconButton } from './dom.js';
 import { announce, ask, confirm, hasDialog, openDialog, openMenu, toast } from './overlay.js';
@@ -37,29 +38,29 @@ export function offerDraft() {
   try { saved = JSON.parse(localStorage.getItem(DRAFT_KEY)); } catch { dropDraft(); return; }
   if (!saved?.draft) return;
   if (saved.id && !app.state.tasks.has(saved.id)) { dropDraft(); return; }
-  toast(`لديك مسودة لم تُحفظ: ${brief(saved.draft.title) || 'مهمة جديدة'}`, {
+  toast(tx('task.draft', { title: brief(saved.draft.title) || tx('new.button') }), {
     ms: 20000,
     actions: [
-      { label: 'متابعة التعديل', run: () => (saved.id ? openDetails(saved.id, { restore: saved }) : newTask({ restore: saved })) },
-      { label: 'تجاهل', run: dropDraft },
+      { label: tx('task.keepEditing'), run: () => (saved.id ? openDetails(saved.id, { restore: saved }) : newTask({ restore: saved })) },
+      { label: tx('new.drop'), run: dropDraft },
     ],
   });
 }
 
 /* ---------- عناصر النموذج ---------- */
 
-const section = (name, title, ...content) => h('section.form-sec', { 'data-key': `sec-${title}` }, h('h3', icon(name), title), content);
+const section = (name, title, ...content) => h('section.form-sec', { 'data-key': `sec-${name}` }, h('h3', icon(name), title), content);
 
 const grow = (el) => { el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; };
 
 function timeSelect(value, onChange) {
   const [hh, mm] = value ? value.split(':') : ['', '00'];
   const minutes = [...new Set([...Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0')), mm])].sort();
-  return h('div.time', { role: 'group', 'aria-label': 'وقت الموعد' },
-    h('select', { 'aria-label': 'الساعة', value: hh, onChange: (e) => onChange(e.target.value ? `${e.target.value}:${mm}` : null) },
-      h('option', { value: '' }, 'بلا وقت'),
-      Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0')).map((x) => h('option', { value: x, selected: x === hh }, timeText(`${x}:00`).replace(':٠٠', '')))),
-    hh && h('select', { 'aria-label': 'الدقيقة', value: mm, onChange: (e) => onChange(`${hh}:${e.target.value}`) },
+  return h('div.time', { role: 'group', 'aria-label': tr('task.dueTime') },
+    h('select', { 'aria-label': tr('task.hour'), value: hh, onChange: (e) => onChange(e.target.value ? `${e.target.value}:${mm}` : null) },
+      h('option', { value: '' }, tr('task.noTime')),
+      Array.from({ length: 24 }, (_, i) => String(i).padStart(2, '0')).map((x) => h('option', { value: x, selected: x === hh }, hourText(x)))),
+    hh && h('select', { 'aria-label': tr('task.minute'), value: mm, onChange: (e) => onChange(`${hh}:${e.target.value}`) },
       minutes.map((x) => h('option', { value: x, selected: x === mm }, digits(x)))));
 }
 
@@ -74,46 +75,44 @@ function checklist(draft, touch, refresh) {
     input.value = '';
     touch(); refresh();
   };
-  return section('steps', 'قائمة الخطوات',
-    draft.checklist.length > 0 && h('div.steps-head', h('span', `اكتمل ${digits(done)} من ${digits(draft.checklist.length)}`),
+  return section('steps', tr('steps.title'),
+    draft.checklist.length > 0 && h('div.steps-head', h('span', tr('steps.progress', { done: num(done), total: num(draft.checklist.length) })),
       h('span.bar', { 'aria-hidden': 'true' }, h('span', { style: { width: `${(done / draft.checklist.length) * 100}%` } }))),
     h('ul.steps-list', draft.checklist.map((s, i) => h('li', { 'data-key': s.id, class: s.done && 'done' },
-      h('label.tick-box', h('input', { type: 'checkbox', checked: s.done, 'aria-label': `إكمال: ${s.text}`, onChange: (e) => { s.done = e.target.checked; touch(); refresh(); } })),
-      h('input.step-text', { type: 'text', value: s.text, 'aria-label': `نص الخطوة ${digits(i + 1)}`, maxlength: 500, dir: 'auto', onInput: (e) => { s.text = e.target.value; touch(); } }),
-      iconButton('up', 'تحريك الخطوة لأعلى', { disabled: i === 0, onClick: () => move(i, -1) }),
-      iconButton('down', 'تحريك الخطوة لأسفل', { disabled: i === draft.checklist.length - 1, onClick: () => move(i, 1) }),
-      iconButton('close', 'حذف الخطوة', { onClick: () => { draft.checklist.splice(i, 1); touch(); refresh(); } })))),
+      h('label.tick-box', h('input', { type: 'checkbox', checked: s.done, 'aria-label': tr('steps.complete', { text: s.text }), onChange: (e) => { s.done = e.target.checked; touch(); refresh(); } })),
+      h('input.step-text', { type: 'text', value: s.text, 'aria-label': tr('steps.text', { n: num(i + 1) }), maxlength: 500, dir: 'auto', onInput: (e) => { s.text = e.target.value; touch(); } }),
+      iconButton('up', tr('steps.up'), { disabled: i === 0, onClick: () => move(i, -1) }),
+      iconButton('down', tr('steps.down'), { disabled: i === draft.checklist.length - 1, onClick: () => move(i, 1) }),
+      iconButton('close', tr('steps.remove'), { onClick: () => { draft.checklist.splice(i, 1); touch(); refresh(); } })))),
     h('div.inline-add', { 'data-key': 'step-add' },
       input = h('input', {
-        type: 'text', placeholder: 'أضف خطوة ثم اضغط Enter', 'aria-label': 'خطوة جديدة', maxlength: 500, dir: 'auto', enterkeyhint: 'done',
+        type: 'text', placeholder: tr('steps.hint'), 'aria-label': tr('steps.new'), maxlength: 500, dir: 'auto', enterkeyhint: 'done',
         onKeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); input = e.currentTarget; add(); } },
       }),
-      h('button.btn', { type: 'button', onClick: (e) => { input = e.currentTarget.previousSibling; add(); input.focus(); } }, 'إضافة')));
+      h('button.btn', { type: 'button', onClick: (e) => { input = e.currentTarget.previousSibling; add(); input.focus(); } }, tr('common.add'))));
 }
 
 /** اختيار تسميات أو مشروع مع إنشاء جديد في المكان نفسه. */
-function tagPicker(store, selected, onToggle, refresh, noun) {
-  const all = [...app.state[store].values()].sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+function tagPicker(store, selected, onToggle, refresh) {
+  const all = [...app.state[store].values()].sort(byName);
   const create = async (e) => {
     const anchor = e.currentTarget;
     let name = '';
-    let color = Object.keys(COLORS)[(all.length + 1) % Object.keys(COLORS).length];
+    let color = COLORS[(all.length + 1) % COLORS.length];
     const d = openDialog({
-      title: `${noun} جديد${store === 'labels' ? 'ة' : ''}`, className: 'ask',
+      title: tx(store === 'labels' ? 'tag.newLabel' : 'tag.newProject'), className: 'ask',
       render: (api) => h('form', { onSubmit: (ev) => { ev.preventDefault(); if (name.trim()) api.close(true); } },
-        h('label.field', h('span', 'الاسم'), h('input', { type: 'text', maxlength: 40, autofocus: true, dir: 'auto', autocomplete: 'off', onInput: (ev) => { name = ev.target.value; } })),
-        h('div.swatches', { role: 'group', 'aria-label': 'اللون' }, Object.entries(COLORS).map(([k, label]) => h('button.swatch', {
-          type: 'button', 'data-color': k, 'aria-label': label, title: label, 'aria-pressed': String(k === color), onClick: () => { color = k; api.refresh(); },
-        })))),
-      footer: (api) => [h('button.btn.primary', { type: 'button', onClick: () => name.trim() && api.close(true) }, 'إضافة'), h('button.btn', { type: 'button', onClick: () => api.close() }, 'إلغاء')],
+        h('label.field', h('span', tr('common.name')), h('input', { type: 'text', value: name, maxlength: 40, autofocus: true, dir: 'auto', autocomplete: 'off', onInput: (ev) => { name = ev.target.value; } })),
+        cmd.swatches(COLORS, color, (k) => { color = k; api.refresh(); }, { label: tr('tag.color') })),
+      footer: (api) => [h('button.btn.primary', { type: 'button', onClick: () => name.trim() && api.close(true) }, tr('common.add')), h('button.btn', { type: 'button', onClick: () => api.close() }, tr('common.cancel'))],
     });
     if (!(await d.closed)) return;
     await app.run((t) => saveTag(t, store, { name, color }), { onSuccess: ({ value }) => { if (!selected.includes(value.id)) onToggle(value.id); refresh(); } });
     anchor?.focus?.();
   };
-  return h('div.chips', { role: 'group', 'aria-label': noun },
-    all.map((x) => h('button.chip.tagged', { type: 'button', 'data-key': x.id, 'data-color': x.color, 'aria-pressed': String(selected.includes(x.id)), onClick: () => { onToggle(x.id); refresh(); } }, h('span.dot', { 'data-color': x.color }), x.name)),
-    h('button.chip', { type: 'button', 'data-key': 'new', onClick: create }, icon('plus'), 'جديد'));
+  return h('div.chips', { role: 'group', 'aria-label': tr(store === 'labels' ? 'filter.label' : 'filter.project') },
+    all.map((x) => h('button.chip.tagged', { type: 'button', 'data-key': x.id, 'data-color': x.color, 'aria-pressed': String(selected.includes(x.id)), onClick: () => { onToggle(x.id); refresh(); } }, h('span.dot', { 'data-color': x.color }), h('bdi', x.name))),
+    h('button.chip', { type: 'button', 'data-key': 'new', 'aria-label': tr(store === 'labels' ? 'tag.newLabel' : 'tag.newProject'), onClick: create }, icon('plus'), tr('tag.new')));
 }
 
 function repeatFields(rule, date, setRule) {
@@ -124,33 +123,29 @@ function repeatFields(rule, date, setRule) {
     ...(freq === 'monthly' && { monthDay: rule?.monthDay ?? Number(base.slice(8)) }),
   });
   return [
-    h('div.seg', { role: 'group', 'aria-label': 'نمط التكرار' }, [[null, 'بلا'], ['daily', 'يومي'], ['weekly', 'أسبوعي'], ['monthly', 'شهري']].map(([k, name]) =>
-      h('button', { type: 'button', 'aria-pressed': String((rule?.freq ?? null) === k), onClick: () => setRule(k ? make(k) : null) }, name))),
-    rule?.freq === 'weekly' && h('div.chips', { role: 'group', 'aria-label': 'أيام التكرار' }, DAY_NAMES.map((name, i) => h('button.chip', {
+    h('div.seg', { role: 'group', 'aria-label': tr('repeat.pattern') }, [null, 'daily', 'weekly', 'monthly'].map((k) =>
+      h('button', { type: 'button', 'aria-pressed': String((rule?.freq ?? null) === k), onClick: () => setRule(k ? make(k) : null) }, tr(`repeat.${k ?? 'off'}`)))),
+    rule?.freq === 'weekly' && h('div.chips', { role: 'group', 'aria-label': tr('repeat.days') }, dayNames().map((name, i) => h('button.chip', {
       type: 'button', 'aria-pressed': String(rule.weekdays.includes(i)),
       onClick: () => setRule({ ...rule, weekdays: rule.weekdays.includes(i) ? rule.weekdays.filter((d) => d !== i) : [...rule.weekdays, i].sort() }),
     }, name))),
-    rule?.freq === 'monthly' && h('label.field.inline', h('span', 'يوم الشهر'),
+    rule?.freq === 'monthly' && h('label.field.inline', h('span', tr('repeat.monthDay')),
       h('select', { value: String(rule.monthDay), onChange: (e) => setRule({ ...rule, monthDay: Number(e.target.value) }) },
-        Array.from({ length: 31 }, (_, i) => h('option', { value: String(i + 1), selected: i + 1 === rule.monthDay }, digits(i + 1)))),
-      rule.monthDay > 28 && h('small', 'في الأشهر الأقصر يُستخدم آخر يوم في الشهر.')),
+        Array.from({ length: 31 }, (_, i) => h('option', { value: String(i + 1), selected: i + 1 === rule.monthDay }, num(i + 1)))),
+      rule.monthDay > 28 && h('small', tr('repeat.shortMonths'))),
     rule && h('div.field-row',
-      h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: 'نهاية التكرار', value: rule.end, clear: 'بلا نهاية' }); if (k !== undefined) setRule({ ...rule, end: k }); } },
-        icon('calendar'), h('span', 'ينتهي'), h('strong', rule.end ? longDate(rule.end) : 'بلا نهاية')),
+      h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: tx('repeat.end'), value: rule.end, clear: tx('repeat.noEnd') }); if (k !== undefined) setRule({ ...rule, end: k }); } },
+        icon('calendar'), h('span', tr('repeat.ends')), h('strong', rule.end ? longDate(rule.end) : tr('repeat.noEnd'))),
       h('small', ruleText(rule))),
   ];
 }
 
-const EVENT_TEXT = {
-  create: (e) => (e.auto ? 'أُنشئت تلقائيًا من التكرار' : 'أُنشئت المهمة'),
-  import: () => 'استُوردت من القائمة السابقة',
-  move: (e) => `رُحّلت من ${longDate(e.from.date)} إلى ${longDate(e.to.date)}`,
-  schedule: (e) => `جُدولت في ${longDate(e.to.date)}`,
-  stage: (e) => `نُقلت إلى ${e.snapshot.columnName}`,
-  complete: () => 'أُنجزت',
-  reopen: () => 'أُعيد فتحها',
-  archive: () => 'أُرشفت', delete: () => 'نُقلت إلى السلة', restore: () => 'استُعيدت',
-  pin: () => 'ثُبّتت ضمن أهم ثلاث', unpin: () => 'أُزيل تثبيتها',
+const eventText = (e) => {
+  if (e.type === 'create') return tr(e.auto ? 'event.createAuto' : 'event.create');
+  if (e.type === 'move') return tr('event.move', { from: longDate(e.from.date), to: longDate(e.to.date) });
+  if (e.type === 'schedule') return tr('event.schedule', { to: longDate(e.to.date) });
+  if (e.type === 'stage') return tr('event.stage', { column: columnThen(e) });
+  return tr(`event.${e.type}`);
 };
 
 /* ---------- الحوار ---------- */
@@ -174,8 +169,8 @@ export async function openDetails(id, { restore = null } = {}) {
   const task = () => app.state.tasks.get(id);
 
   const save = async () => {
-    if (!draft.title.trim()) { toast('اكتب عنوان المهمة أولًا', { kind: 'error' }); d.el.querySelector('.title-input').focus(); return false; }
-    if (rule) { try { checkRule(rule, draft.date ?? toKey()); } catch (e) { toast(e.message, { kind: 'error' }); return false; } }
+    if (!draft.title.trim()) { toast(tx('error.title'), { kind: 'error' }); d.el.querySelector('.title-input').focus(); return false; }
+    if (rule) { try { checkRule(rule, draft.date ?? toKey()); } catch (e) { toast(() => e.message, { kind: 'error' }); return false; } }
     if (!dirty()) return true;
 
     draft.checklist = draft.checklist.map((s) => ({ ...s, text: s.text.trim() })).filter((s) => s.text);
@@ -185,8 +180,8 @@ export async function openDetails(id, { restore = null } = {}) {
     if (baseRule && ruleChanged) scope = 'rest';
     else if (baseRule && shared) {
       scope = await ask({
-        title: 'مهمة متكررة', text: 'على أي النسخ تُطبّق التعديلات؟ النسخ السابقة لا تتغير.',
-        options: [{ label: 'هذه المرة', value: 'one' }, { label: 'هذه وما بعدها', value: 'rest', primary: false }],
+        title: tx('task.scopeTitle'), text: tx('task.scopeText'),
+        options: [{ label: tx('move.onlyThis'), value: 'one' }, { label: tx('move.thisAndLater'), value: 'rest', primary: false }],
       });
       if (!scope) return false;
     }
@@ -195,10 +190,10 @@ export async function openDetails(id, { restore = null } = {}) {
     const write = async ({ force = false, dropImage = false } = {}) => {
       await app.run((t) => {
         const now = t.get('tasks', id);
-        if (!now) throw new UserError('حُذفت هذه المهمة في نافذة أخرى');
+        if (!now) throw new UserError('error.taskDeleted');
         const changed = FIELDS.filter((k) => !same(draft[k], original[k]));
         const clash = changed.filter((k) => !same(now[k], original[k]) && !same(now[k], draft[k]));
-        if (clash.length && !force) { const e = new UserError('conflict'); e.conflict = true; throw e; }
+        if (clash.length && !force) { const e = new UserError('task.clashTitle'); e.conflict = true; throw e; }
         const fields = Object.fromEntries(changed.filter((k) => !['date', 'columnId'].includes(k)).map((k) => [k, draft[k]]));
         if (image && !dropImage) { t.putRaw('images', image); fields.cover = { type: 'image', imageId: image.id }; }
         else if (image) delete fields.cover;
@@ -211,12 +206,12 @@ export async function openDetails(id, { restore = null } = {}) {
         else if (baseRule && !rule) stopSeriesFrom(t, saved);
         else if (baseRule && scope === 'rest') editSeriesFrom(t, saved, rule);
       }, {
-        onSuccess: () => { ok = true; dropDraft(); announce('حُفظت التعديلات'); if (image && !dropImage) app.images.put(image); },
+        onSuccess: () => { ok = true; dropDraft(); announce(tr('task.saved')); if (image && !dropImage) app.images.put(image); },
         onUserError: async (e) => {
           if (!e.conflict) return false;
           const choice = await ask({
-            title: 'تغيّرت هذه المهمة في نافذة أخرى', text: 'عُدّلت الحقول نفسها بعد فتحها هنا. لن يُستبدل شيء دون اختيارك.',
-            options: [{ label: 'حفظ تعديلاتي', value: 'mine' }, { label: 'عرض النسخة الأحدث', value: 'latest', primary: false }],
+            title: tx('task.clashTitle'), text: tx('task.clashText'),
+            options: [{ label: tx('task.clashMine'), value: 'mine' }, { label: tx('task.clashLatest'), value: 'latest', primary: false }],
           });
           if (choice === 'mine') await write({ force: true });
           if (choice === 'latest') { dropDraft(); Object.assign(original, pickFields(task())); d.close('reopen'); }
@@ -224,7 +219,7 @@ export async function openDetails(id, { restore = null } = {}) {
         },
         // تعذّر حفظ الصورة لا يمنع حفظ النص
         onSaveError: image && !dropImage ? async () => {
-          if (!(await confirm('تعذّر حفظ الصورة', 'لا توجد مساحة كافية للصورة على هذا الجهاز. هل تريد حفظ نص المهمة بدونها؟', 'حفظ بدون الصورة'))) return false;
+          if (!(await confirm(tx('task.imageFailTitle'), tx('task.imageFailText'), tx('task.imageFailGo')))) return false;
           await write({ force, dropImage: true });
           return true;
         } : null,
@@ -240,14 +235,14 @@ export async function openDetails(id, { restore = null } = {}) {
     d.close(true);
     const x = task();
     if (finished && x?.date && !isDone(app.state, x)) {
-      toast('اكتملت كل الخطوات', { actions: [{ label: 'إنهاء المهمة', run: () => cmd.toggle(id) }] });
+      toast(tx('task.stepsDone'), { actions: [{ label: tx('task.finish'), run: () => cmd.toggle(id) }] });
     }
   };
 
   /** أوامر النقل والحذف تعمل على المحفوظ، فنسأل عن المسودة أولاً. */
   const leaveThen = async (run) => {
     if (dirty()) {
-      const choice = await ask({ title: 'لديك تعديلات غير محفوظة', options: [{ label: 'حفظ ومتابعة', value: 'save' }, { label: 'متابعة دون حفظ', value: 'drop', primary: false }] });
+      const choice = await ask({ title: tx('task.unsavedTitle'), options: [{ label: tx('task.saveAndGo'), value: 'save' }, { label: tx('task.goWithout'), value: 'drop', primary: false }] });
       if (!choice || (choice === 'save' && !(await save()))) return;
       dropDraft();
     }
@@ -265,12 +260,12 @@ export async function openDetails(id, { restore = null } = {}) {
       imageUrl = URL.createObjectURL(new Blob([image.bytes], { type: image.type }));
       draft.cover = { type: 'image', imageId: image.id };
       d.refresh();
-    } catch (err) { toast(err.message, { kind: 'error' }); }
+    } catch (err) { toast(() => err.message, { kind: 'error' }); }
   };
 
   const addLink = (input) => {
     const url = safeUrl(input.value);
-    if (!url) { toast('أدخل رابط ويب صحيحًا يبدأ بـ https', { kind: 'error' }); return; }
+    if (!url) { toast(tx('task.linkBad'), { kind: 'error' }); return; }
     draft.links.push({ id: newId(), url, label: linkText.trim() });
     linkText = '';
     input.value = '';
@@ -279,12 +274,12 @@ export async function openDetails(id, { restore = null } = {}) {
   };
 
   d = openDialog({
-    title: 'تفاصيل المهمة', className: 'details',
+    title: tx('task.title'), className: 'details',
     guard: async () => {
       if (!dirty()) { dropDraft(); return true; }
       const choice = await ask({
-        title: 'لديك تعديلات غير محفوظة', text: 'هل تريد حفظها قبل الإغلاق؟', cancel: 'متابعة التعديل',
-        options: [{ label: 'حفظ', value: 'save' }, { label: 'تجاهل التعديلات', value: 'drop', danger: true }],
+        title: tx('task.unsavedTitle'), text: tx('task.unsavedText'), cancel: tx('task.keepEditing'),
+        options: [{ label: tx('common.save'), value: 'save' }, { label: tx('task.discard'), value: 'drop', danger: true }],
       });
       if (choice === 'save') { await saveAndClose(); return false; }
       if (choice === 'drop') { dropDraft(); return true; }
@@ -299,70 +294,68 @@ export async function openDetails(id, { restore = null } = {}) {
         coverUrl && h('div.cover.image.big', h('img', { src: coverUrl, alt: '' })),
         draft.cover?.type === 'color' && h('div.cover', { 'data-color': draft.cover.color }),
         h('textarea.title-input', {
-          rows: 1, value: draft.title, maxlength: Math.max(200, original.title.length), 'aria-label': 'عنوان المهمة', autofocus: true, dir: 'auto',
+          rows: 1, value: draft.title, maxlength: Math.max(200, original.title.length), 'aria-label': tr('task.name'), autofocus: true, dir: 'auto',
           onInput: (e) => { draft.title = e.target.value.replace(/\n/g, ' '); grow(e.target); touch(); },
           onKeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); saveAndClose(); } },
         }),
         h('div.field-row',
-          now.date && h('label.field.inline', h('span', 'العمود'), h('select', { value: draft.columnId, onChange: (e) => set('columnId', e.target.value) },
-            columns(app.state).map((c) => h('option', { value: c.id, selected: c.id === draft.columnId }, c.name)))),
+          now.date && h('label.field.inline', h('span', tr('task.column')), h('select', { value: draft.columnId, onChange: (e) => set('columnId', e.target.value) },
+            columns(app.state).map((c) => h('option', { value: c.id, selected: c.id === draft.columnId }, columnName(c))))),
           h('button.field-btn', {
-            type: 'button', disabled: done && draft.columnId === now.columnId, title: done ? 'أعد فتح المهمة لنقلها إلى يوم آخر' : null,
-            onClick: async () => { const k = await pickDate({ title: 'يوم العمل', value: draft.date }); if (k) { draft.columnId ??= 'todo'; set('date', k); } },
-          }, icon('calendar'), h('span', 'يوم العمل'), h('strong', draft.date ? longDate(draft.date) : 'غير مجدولة'))),
-        section('note', 'الوصف', h('textarea.desc', { rows: 3, value: draft.description, placeholder: 'تفاصيل اختيارية', 'aria-label': 'الوصف', dir: 'auto', onInput: (e) => { draft.description = e.target.value; grow(e.target); touch(); } })),
+            type: 'button', disabled: done && draft.columnId === now.columnId, title: done ? tr('task.dayLocked') : null,
+            onClick: async () => { const k = await pickDate({ title: tx('task.day'), value: draft.date }); if (k) { draft.columnId ??= 'todo'; set('date', k); } },
+          }, icon('calendar'), h('span', tr('task.day')), h('strong', draft.date ? longDate(draft.date) : tr('task.unscheduled')))),
+        section('note', tr('task.description'), h('textarea.desc', { rows: 3, value: draft.description, placeholder: tr('task.descriptionHint'), 'aria-label': tr('task.description'), dir: 'auto', onInput: (e) => { draft.description = e.target.value; grow(e.target); touch(); } })),
         checklist(draft, touch, () => d.refresh()),
-        section('flag', 'الأولوية', h('div.seg', { role: 'group', 'aria-label': 'الأولوية' }, [...Object.entries(PRIORITIES).map(([k, v]) => [k, v.name]), [null, NO_PRIORITY]].map(([k, name]) =>
-          h('button', { type: 'button', 'data-priority': k, 'aria-pressed': String(draft.priority === k), onClick: () => set('priority', k) }, name)))),
-        section('filter', 'التسميات', tagPicker('labels', draft.labels, (x) => { draft.labels = draft.labels.includes(x) ? draft.labels.filter((y) => y !== x) : [...draft.labels, x]; touch(); }, () => d.refresh(), 'تسمية')),
-        section('board', 'المشروع', tagPicker('projects', draft.projectId ? [draft.projectId] : [], (x) => { draft.projectId = draft.projectId === x ? null : x; touch(); }, () => d.refresh(), 'مشروع')),
-        section('bell', 'الموعد النهائي',
+        section('flag', tr('task.priority'), h('div.seg', { role: 'group', 'aria-label': tr('task.priority') }, [...PRIORITIES, null].map((k) =>
+          h('button', { type: 'button', 'data-priority': k, 'aria-pressed': String(draft.priority === k), onClick: () => set('priority', k) }, tr(`priority.${k ?? 'none'}`))))),
+        section('filter', tr('task.labels'), tagPicker('labels', draft.labels, (x) => { draft.labels = draft.labels.includes(x) ? draft.labels.filter((y) => y !== x) : [...draft.labels, x]; touch(); }, () => d.refresh())),
+        section('board', tr('task.project'), tagPicker('projects', draft.projectId ? [draft.projectId] : [], (x) => { draft.projectId = draft.projectId === x ? null : x; touch(); }, () => d.refresh())),
+        section('bell', tr('task.due'),
           h('div.field-row',
-            h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: 'الموعد النهائي', value: draft.due?.date ?? draft.date, clear: 'بلا موعد' }); if (k !== undefined) set('due', k ? { date: k, time: draft.due?.time ?? null } : null); } },
-              icon('calendar'), h('strong', draft.due ? longDate(draft.due.date) : 'بلا موعد')),
+            h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: tx('task.due'), value: draft.due?.date ?? draft.date, clear: tx('task.noDue') }); if (k !== undefined) set('due', k ? { date: k, time: draft.due?.time ?? null } : null); } },
+              icon('calendar'), h('strong', draft.due ? longDate(draft.due.date) : tr('task.noDue'))),
             draft.due && timeSelect(draft.due.time, (time) => set('due', { ...draft.due, time }))),
-          draft.due && h('label.switch', h('input', { type: 'checkbox', checked: draft.reminder, onChange: (e) => set('reminder', e.target.checked) }), h('span', 'تنبيه داخل التطبيق عند حلول الموعد')),
-          draft.due && !draft.due.time && h('small', 'بلا وقت محدد: ينتهي الموعد بنهاية ذلك اليوم.'),
-          draft.due && draft.date && draft.due.date < draft.date && h('p.warn', { role: 'alert' }, icon('alert'), 'الموعد النهائي يسبق يوم العمل.')),
-        section('clock', 'المدة المقدّرة', h('div.chips', [5, 15, 30, 45, 60, 90].map((m) => h('button.chip', { type: 'button', 'aria-pressed': String(draft.estimate === m), onClick: () => set('estimate', draft.estimate === m ? null : m) }, duration(m))),
-          h('label.field.inline', h('span', 'بالدقائق'), h('input.minutes', {
-            type: 'text', inputmode: 'numeric', maxlength: 4, value: draft.estimate ? digits(draft.estimate) : '', 'aria-label': 'المدة بالدقائق',
+          draft.due && h('label.switch', h('input', { type: 'checkbox', checked: draft.reminder, onChange: (e) => set('reminder', e.target.checked) }), h('span', tr('task.remind'))),
+          draft.due && !draft.due.time && h('small', tr('task.dueAllDay')),
+          draft.due && draft.date && draft.due.date < draft.date && h('p.warn', { role: 'alert' }, icon('alert'), tr('task.dueEarly'))),
+        section('clock', tr('task.estimate'), h('div.chips', [5, 15, 30, 45, 60, 90].map((m) => h('button.chip', { type: 'button', 'aria-pressed': String(draft.estimate === m), onClick: () => set('estimate', draft.estimate === m ? null : m) }, duration(m))),
+          h('label.field.inline', h('span', tr('task.inMinutes')), h('input.minutes', {
+            type: 'text', inputmode: 'numeric', maxlength: 4, value: draft.estimate ? digits(draft.estimate) : '', 'aria-label': tr('task.estimateLabel'),
             onInput: (e) => { const n = parseInt(latinDigits(e.target.value).replace(/\D/g, ''), 10); draft.estimate = n > 0 ? n : null; touch(); },
             onBlur: () => d.refresh(),
-          }))), focus > 0 && h('small', `وقت التركيز المسجّل: ${duration(focus / 60)}`)),
-        section('repeat', 'التكرار', draft.date || rule ? repeatFields(rule, draft.date, (r) => { rule = r; touch(); d.refresh(); }) : h('small', 'حدّد يوم العمل أولًا لتفعيل التكرار.')),
-        section('link', 'الروابط',
+          }))), focus > 0 && h('small', tr('task.focusTotal', { time: duration(focus / 60) }))),
+        section('repeat', tr('task.repeat'), draft.date || rule ? repeatFields(rule, draft.date, (r) => { rule = r; touch(); d.refresh(); }) : h('small', tr('task.repeatNeedsDay'))),
+        section('link', tr('task.links'),
           h('ul.links', draft.links.map((l, i) => h('li', { 'data-key': l.id }, h('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer' }, icon('link'), h('bdi', l.label || l.url)),
-            iconButton('close', 'حذف الرابط', { onClick: () => { draft.links.splice(i, 1); touch(); d.refresh(); } })))),
+            iconButton('close', tr('task.linkRemove'), { onClick: () => { draft.links.splice(i, 1); touch(); d.refresh(); } })))),
           h('div.link-add', { 'data-key': 'link-add' },
-            h('input.link-label', { type: 'text', placeholder: 'الاسم (اختياري)', 'aria-label': 'اسم الرابط', maxlength: 100, dir: 'auto', onInput: (e) => { linkText = e.target.value; } }),
-            h('input.link-url', { type: 'url', placeholder: 'https://', 'aria-label': 'عنوان الرابط', dir: 'ltr', onKeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); addLink(e.currentTarget); } } }),
-            h('button.btn', { type: 'button', onClick: (e) => addLink(e.currentTarget.previousSibling) }, 'إضافة'))),
-        section('image', 'الغلاف',
-          h('div.swatches', { role: 'group', 'aria-label': 'لون الغلاف' }, Object.entries(COLORS).map(([k, name]) => h('button.swatch', {
-            type: 'button', 'data-color': k, 'aria-label': name, title: name, 'aria-pressed': String(draft.cover?.color === k), onClick: () => { image = null; set('cover', { type: 'color', color: k }); },
-          }))),
+            h('input.link-label', { type: 'text', placeholder: tr('task.linkNameHint'), 'aria-label': tr('task.linkName'), maxlength: 100, dir: 'auto', onInput: (e) => { linkText = e.target.value; } }),
+            h('input.link-url', { type: 'url', placeholder: 'https://', 'aria-label': tr('task.linkUrl'), dir: 'ltr', onKeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); addLink(e.currentTarget); } } }),
+            h('button.btn', { type: 'button', onClick: (e) => addLink(e.currentTarget.previousSibling) }, tr('common.add')))),
+        section('image', tr('task.cover'),
+          cmd.swatches(COLORS, draft.cover?.color, (k) => { image = null; set('cover', { type: 'color', color: k }); }, { label: tr('task.coverColor') }),
           h('div.field-row',
-            h('label.btn.file', icon('image'), 'صورة من الجهاز', h('input.sr', { type: 'file', accept: 'image/*', onChange: onImage })),
-            draft.cover && h('button.btn', { type: 'button', onClick: () => { image = null; set('cover', null); } }, 'إزالة الغلاف')),
-          h('small', 'تُصغّر الصورة وتُحفظ على هذا الجهاز فقط.')),
+            h('label.btn.file', icon('image'), tr('task.coverImage'), h('input.sr', { type: 'file', accept: 'image/*', onChange: onImage })),
+            draft.cover && h('button.btn', { type: 'button', onClick: () => { image = null; set('cover', null); } }, tr('task.coverRemove'))),
+          h('small', tr('task.coverNote'))),
         h('details.history', { onToggle: async (e) => { if (e.currentTarget.open && !events) { events = await app.store.eventsOf(id); d.refresh(); } } },
-          h('summary', icon('history'), 'سجل المهمة'),
-          events && h('ol', events.map((ev) => h('li', { 'data-key': ev.id }, h('span', EVENT_TEXT[ev.type]?.(ev) ?? ev.type), h('time', momentText(ev.at))))),
-          now.completionUnknown && h('small', 'تاريخ الإنجاز الأصلي غير معروف، لذلك لا يُحسب ضمن الإحصائيات.')),
+          h('summary', icon('history'), tr('task.history')),
+          events && h('ol', events.map((ev) => h('li', { 'data-key': ev.id }, h('span', eventText(ev)), h('time', momentText(ev.at))))),
+          now.completionUnknown && h('small', tr('task.completionUnknown'))),
       ];
     },
     footer: () => {
       const now = task() ?? base;
       return [
-        h('button.btn.primary', { type: 'button', onClick: saveAndClose }, 'حفظ'),
-        h('button.btn', { type: 'button', onClick: () => d.dismiss() }, 'إلغاء'),
+        h('button.btn.primary', { type: 'button', onClick: saveAndClose }, tr('common.save')),
+        h('button.btn', { type: 'button', onClick: () => d.dismiss() }, tr('common.cancel')),
         h('button.btn.push', { type: 'button', 'aria-haspopup': 'menu', onClick: (e) => {
           const items = now.date
             ? cmd.cardActions(id, { anchor: () => document.querySelector('[data-focus="home"]') })
-            : [{ label: 'جدولة', icon: 'calendar', run: () => cmd.schedule(id) }, { label: 'حفظ كقالب', icon: 'template', run: () => cmd.makeTemplate(id) }, { label: 'نقل إلى السلة', icon: 'trash', danger: true, run: () => cmd.trash([id]) }];
-          openMenu(e.currentTarget, items.filter(Boolean).map((x) => (x.run ? { ...x, run: () => leaveThen(x.run) } : x)), { title: 'إجراءات المهمة' });
-        } }, icon('more'), 'إجراءات'),
+            : [{ label: tx('move.schedule'), icon: 'calendar', run: () => cmd.schedule(id) }, { label: tx('card.template'), icon: 'template', run: () => cmd.makeTemplate(id) }, { label: tx('card.trash'), icon: 'trash', danger: true, run: () => cmd.trash([id]) }];
+          openMenu(e.currentTarget, items.filter(Boolean).map((x) => (x.run ? { ...x, run: () => leaveThen(x.run) } : x)), { title: tx('task.actionsTitle') });
+        } }, icon('more'), tr('task.actions')),
       ];
     },
   });
@@ -398,7 +391,7 @@ export function newTask({ inbox = false, restore = null } = {}) {
       dropDraft();
       d.close(true);
       if (more) openDetails(value.id);
-      else if (value.date && value.date !== app.ui.date) toast(`أُضيفت إلى ${cmd.nearDate(value.date)}`, { actions: [{ label: 'عرض', run: () => cmd.showTask(value.id) }] });
+      else if (value.date && value.date !== app.ui.date) toast(tx('new.addedTo', { day: () => cmd.nearDate(value.date) }), { actions: [{ label: tx('common.view'), run: () => cmd.showTask(value.id) }] });
     };
     if (draft.templateId && !draft.title.trim()) {
       await app.run((t) => useTemplate(t, draft.templateId, where), { onSuccess: ({ value }) => finish(value) });
@@ -410,25 +403,27 @@ export function newTask({ inbox = false, restore = null } = {}) {
   };
 
   const d = openDialog({
-    title: 'مهمة جديدة', className: 'new-task',
+    title: tx('new.button'), className: 'new-task',
     render: (api) => [
       h('form', { onSubmit: (e) => { e.preventDefault(); submit(false); } },
-        h('input.title-input', { type: 'text', value: draft.title, maxlength: 200, placeholder: draft.templateId ? 'عنوان القالب، أو اكتب عنوانًا آخر' : 'ما الذي تريد إنجازه؟', 'aria-label': 'عنوان المهمة', autofocus: true, autocomplete: 'off', enterkeyhint: 'done', dir: 'auto', onInput: (e) => { draft.title = e.target.value; touch(); } })),
-      h('p.where', { role: 'status' }, draft.date ? ['ستُضاف إلى ', h('strong', longDate(draft.date)), ' في ', h('strong', app.state.columns.get(draft.columnId)?.name)] : ['ستُضاف إلى ', h('strong', 'الوارد'), ' بلا تاريخ']),
+        h('input.title-input', { type: 'text', value: draft.title, maxlength: 200, placeholder: tr(draft.templateId ? 'new.templatePrompt' : 'new.prompt'), 'aria-label': tr('task.name'), autofocus: true, autocomplete: 'off', enterkeyhint: 'done', dir: 'auto', onInput: (e) => { draft.title = e.target.value; touch(); } })),
+      h('p.where', { role: 'status' }, draft.date
+        ? parts('new.where', { date: h('strong', longDate(draft.date)), column: h('strong', h('bdi', columnName(app.state.columns.get(draft.columnId)))) })
+        : parts('new.whereInbox', { inbox: h('strong', tr('nav.inbox')) })),
       h('div.field-row',
-        h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: 'يوم العمل', value: draft.date, clear: 'بلا تاريخ (الوارد)' }); if (k !== undefined) { draft.date = k; touch(); api.refresh(); } } }, icon('calendar'), h('strong', draft.date ? longDate(draft.date) : 'الوارد')),
-        draft.date && h('label.field.inline', h('span', 'العمود'), h('select', { value: draft.columnId, onChange: (e) => { draft.columnId = e.target.value; touch(); api.refresh(); } }, open.map((c) => h('option', { value: c.id, selected: c.id === draft.columnId }, c.name))))),
-      templates.length > 0 && h('div.chips', { role: 'group', 'aria-label': 'القوالب' }, h('span.chips-label', icon('template'), 'من قالب'),
-        templates.map((x) => h('button.chip', { type: 'button', 'data-key': x.id, 'aria-pressed': String(draft.templateId === x.id), onClick: () => { draft.templateId = draft.templateId === x.id ? null : x.id; api.refresh(); } }, x.name))),
+        h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: tx('task.day'), value: draft.date, clear: tx('new.noDate') }); if (k !== undefined) { draft.date = k; touch(); api.refresh(); } } }, icon('calendar'), h('strong', draft.date ? longDate(draft.date) : tr('nav.inbox'))),
+        draft.date && h('label.field.inline', h('span', tr('task.column')), h('select', { value: draft.columnId, onChange: (e) => { draft.columnId = e.target.value; touch(); api.refresh(); } }, open.map((c) => h('option', { value: c.id, selected: c.id === draft.columnId }, columnName(c)))))),
+      templates.length > 0 && h('div.chips', { role: 'group', 'aria-label': tr('settings.templates') }, h('span.chips-label', icon('template'), tr('new.fromTemplate')),
+        templates.map((x) => h('button.chip', { type: 'button', 'data-key': x.id, 'aria-pressed': String(draft.templateId === x.id), onClick: () => { draft.templateId = draft.templateId === x.id ? null : x.id; api.refresh(); } }, h('bdi', x.name)))),
     ],
     footer: (api) => [
-      h('button.btn.primary', { type: 'button', onClick: () => submit(false) }, 'إضافة'),
-      h('button.btn', { type: 'button', onClick: () => submit(true) }, 'إضافة وفتح التفاصيل'),
-      h('button.btn.wide-only', { type: 'button', onClick: () => api.dismiss() }, 'إلغاء'),
+      h('button.btn.primary', { type: 'button', onClick: () => submit(false) }, tr('common.add')),
+      h('button.btn', { type: 'button', onClick: () => submit(true) }, tr('new.andOpen')),
+      h('button.btn.wide-only', { type: 'button', onClick: () => api.dismiss() }, tr('common.cancel')),
     ],
     guard: async () => {
       if (!draft.title.trim()) { dropDraft(); return true; }
-      if (await confirm('تجاهل المهمة؟', 'لم تُضف هذه المهمة بعد.', 'تجاهل', true)) { dropDraft(); return true; }
+      if (await confirm(tx('new.dropTitle'), tx('new.dropText'), tx('new.drop'), true)) { dropDraft(); return true; }
       return false;
     },
   });

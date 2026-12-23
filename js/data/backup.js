@@ -2,12 +2,13 @@
 import { isKey, isTime } from '../core/dates.js';
 import { hash } from '../core/ids.js';
 import { isRank } from '../core/rank.js';
-import { ACCENTS, APP_VERSION, BACKGROUNDS, BACKUP_FORMAT, COLORS, DEFAULT_PREFS, emptyTask, PIN_LIMIT, PRIORITIES, safeUrl, SORTS, STORES } from '../core/schema.js';
+import { LANGUAGES, tx } from '../core/i18n.js';
+import { ACCENTS, APP_VERSION, BACKGROUNDS, BACKUP_FORMAT, COLORS, DEFAULT_PREFS, emptyTask, PIN_LIMIT, PRIORITIES, safeUrl, SORTS, STORES, THEMES, UserError } from '../core/schema.js';
 
-export const MAX_BACKUP_BYTES = 300 * 1024 * 1024;
+export const MAX_BACKUP_MB = 300;
 
-export class BackupError extends Error {
-  constructor(message) { super(message); this.name = 'BackupError'; }
+export class BackupError extends UserError {
+  constructor(key, params) { super(key, params); this.name = 'BackupError'; }
 }
 
 const toBase64 = (buffer) => {
@@ -54,7 +55,7 @@ const orNull = (test) => (v) => v === null || v === undefined || test(v);
 const str = (max) => (v) => typeof v === 'string' && v.length <= max;
 const list = (test, max) => (v) => Array.isArray(v) && v.length <= max && v.every(test);
 const bool = (v) => typeof v === 'boolean';
-const color = (v) => v in COLORS;
+const color = (v) => COLORS.includes(v);
 const isRule = (r) => isObj(r) && ['daily', 'weekly', 'monthly'].includes(r.freq) && orNull(isKey)(r.end)
   && (r.freq !== 'weekly' || (list((d) => Number.isInteger(d) && d >= 0 && d <= 6, 7)(r.weekdays) && r.weekdays.length > 0))
   && (r.freq !== 'monthly' || (Number.isInteger(r.monthDay) && r.monthDay >= 1 && r.monthDay <= 31));
@@ -63,7 +64,7 @@ const isCover = (c) => isObj(c) && ((c.type === 'color' && color(c.color)) || (c
 const isStep = (s) => isObj(s) && isId(s.id) && str(2000)(s.text) && bool(s.done);
 const isDue = (d) => isObj(d) && isKey(d.date) && orNull(isTime)(d.time);
 const isPlace = (p) => isObj(p) && orNull(isKey)(p.date);
-const isPriority = (p) => p in PRIORITIES;
+const isPriority = (p) => PRIORITIES.includes(p);
 const estimate = (v) => Number.isFinite(v) && v > 0 && v <= 100000;
 const isFields = (f) => isObj(f) && str(20000)(f.title) && str(200000)(f.description ?? '') && list(isId, 200)(f.labels ?? [])
   && list(str(2000), 2000)(f.checklist ?? []) && list(isLink, 500)(f.links ?? []) && orNull(isCover)(f.cover)
@@ -82,7 +83,7 @@ const SHAPES = {
   },
   columns: {
     name: str(200), role: (v) => ['later', 'todo', 'doing', 'done', 'custom'].includes(v), color, rank: isRank,
-    collapsed: bool, sort: (v) => v in SORTS,
+    collapsed: bool, sort: (v) => SORTS.includes(v), renamed: orNull(bool),
   },
   labels: tag,
   projects: tag,
@@ -103,42 +104,44 @@ const SHAPES = {
   meta: {},
 };
 
-const STORE_NAMES = {
-  tasks: 'المهام', columns: 'الأعمدة', labels: 'التسميات', projects: 'المشاريع', series: 'التكرار', templates: 'القوالب',
-  days: 'المهام المثبّتة', sessions: 'جلسات التركيز', events: 'السجل', images: 'الصور', meta: 'التفضيلات',
-};
-
 const pick = (value, options, fallback) => (options.includes(value) ? value : fallback);
 function cleanPrefs(p) {
   return {
     ...DEFAULT_PREFS,
-    theme: pick(p.theme, ['dark', 'light', 'system'], 'dark'),
-    background: pick(p.background, Object.keys(BACKGROUNDS), 'plain'),
-    accent: pick(p.accent, Object.keys(ACCENTS), 'mint'),
+    language: pick(p.language, LANGUAGES, null), // نسخة سابقة لاختيار اللغة: تبقى لغة الجهاز المستعيد
+    theme: pick(p.theme, THEMES, 'dark'),
+    background: pick(p.background, BACKGROUNDS, 'plain'),
+    accent: pick(p.accent, ACCENTS, 'mint'),
     dayView: pick(p.dayView, ['board', 'list'], 'board'),
     focusMinutes: Number.isInteger(p.focusMinutes) && p.focusMinutes >= 1 && p.focusMinutes <= 600 ? p.focusMinutes : 25,
     lastActiveDay: isKey(p.lastActiveDay) ? p.lastActiveDay : null,
   };
 }
 
+/** الاستعادة تأخذ لغة الملف إن حفظها، وإلا تُبقي اللغة المعروضة الآن. */
+export function keepLanguage(data, current) {
+  const prefs = data.meta.find((m) => m.id === 'prefs') ?? { ...DEFAULT_PREFS, language: null };
+  return { ...data, meta: [...data.meta.filter((m) => m.id !== 'prefs'), { ...prefs, language: prefs.language ?? current }] };
+}
+
 /** يعيد بيانات سليمة جاهزة للكتابة، أو يرمي BackupError برسالة محددة. */
 export function parseBackup(text) {
   let file;
-  try { file = JSON.parse(text); } catch { throw new BackupError('الملف تالف أو غير مكتمل: ليس بصيغة JSON صحيحة.'); }
-  if (!isObj(file) || file.app !== 'mahami') throw new BackupError('هذا الملف ليس نسخة احتياطية من مهامي.');
-  if (!Number.isInteger(file.format) || file.format < 1) throw new BackupError('الملف تالف: رقم إصدار الصيغة مفقود.');
-  if (file.format > BACKUP_FORMAT) throw new BackupError('هذه النسخة أُنشئت بإصدار أحدث من التطبيق. حدّث مهامي ثم أعد المحاولة.');
-  if (!isObj(file.data)) throw new BackupError('الملف تالف: قسم البيانات مفقود.');
+  try { file = JSON.parse(text); } catch { throw new BackupError('backup.badJson'); }
+  if (!isObj(file) || file.app !== 'mahami') throw new BackupError('backup.badApp');
+  if (!Number.isInteger(file.format) || file.format < 1) throw new BackupError('backup.badFormat');
+  if (file.format > BACKUP_FORMAT) throw new BackupError('backup.newer');
+  if (!isObj(file.data)) throw new BackupError('backup.badData');
 
   const data = {};
   for (const store of STORES) {
     const rows = file.data[store];
-    if (!Array.isArray(rows)) throw new BackupError(`الملف تالف: قسم «${STORE_NAMES[store]}» مفقود.`);
+    if (!Array.isArray(rows)) throw new BackupError('backup.badSection', { section: tx(`store.${store}`) });
     const seen = new Set();
     data[store] = rows.map((row) => {
       const rec = store === 'tasks' && isObj(row) ? { ...emptyTask(), ...row } : row;
       const bad = !isObj(rec) || !isId(rec.id) || seen.has(rec.id) || Object.entries(SHAPES[store]).some(([k, test]) => !test(rec[k]));
-      if (bad) throw new BackupError(`الملف تالف: يوجد سجل غير صالح في قسم «${STORE_NAMES[store]}».`);
+      if (bad) throw new BackupError('backup.badRecord', { section: tx(`store.${store}`) });
       seen.add(rec.id);
       return rec;
     });
@@ -147,17 +150,16 @@ export function parseBackup(text) {
   // العلاقات
   const ids = Object.fromEntries(STORES.map((s) => [s, new Set(data[s].map((r) => r.id))]));
   if (data.columns.filter((c) => c.role === 'done').length !== 1 || data.columns.length < 2) {
-    throw new BackupError('الملف تالف: يجب أن يحتوي على عمود إنجاز واحد بالضبط.');
+    throw new BackupError('backup.badDone');
   }
-  const broken = (what) => new BackupError(`الملف تالف: ${what}.`);
   for (const x of data.tasks) {
-    if (x.date === null ? x.columnId !== null : !ids.columns.has(x.columnId)) throw broken('توجد مهمة مرتبطة بعمود غير موجود');
-    if (x.labels.some((id) => !ids.labels.has(id))) throw broken('توجد مهمة مرتبطة بتسمية غير موجودة');
-    if (x.projectId && !ids.projects.has(x.projectId)) throw broken('توجد مهمة مرتبطة بمشروع غير موجود');
-    if (x.seriesId && (!ids.series.has(x.seriesId) || !x.seriesDate)) throw broken('توجد مهمة مرتبطة بتكرار غير موجود');
-    if (x.cover?.type === 'image' && !ids.images.has(x.cover.imageId)) throw broken('توجد مهمة مرتبطة بصورة غير موجودة');
+    if (x.date === null ? x.columnId !== null : !ids.columns.has(x.columnId)) throw new BackupError('backup.badColumn');
+    if (x.labels.some((id) => !ids.labels.has(id))) throw new BackupError('backup.badLabel');
+    if (x.projectId && !ids.projects.has(x.projectId)) throw new BackupError('backup.badProject');
+    if (x.seriesId && (!ids.series.has(x.seriesId) || !x.seriesDate)) throw new BackupError('backup.badSeries');
+    if (x.cover?.type === 'image' && !ids.images.has(x.cover.imageId)) throw new BackupError('backup.badImage');
   }
-  if (data.sessions.filter((s) => s.status !== 'finished').length > 1) throw broken('توجد أكثر من جلسة تركيز جارية');
+  if (data.sessions.filter((s) => s.status !== 'finished').length > 1) throw new BackupError('backup.badSessions');
 
   data.images = data.images.map((i) => ({ id: i.id, type: i.type, bytes: fromBase64(i.base64) }));
   data.meta = data.meta.filter((m) => ['prefs', 'legacy', 'reminders'].includes(m.id)).map((m) => (m.id === 'prefs' ? cleanPrefs(m) : m));

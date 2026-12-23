@@ -1,9 +1,10 @@
-// نصوص عربية: أرقام، تمييز العدد، وتطبيع البحث.
-import { DAY_NAMES, MONTH_NAMES, parseKey, weekday, toKey } from './dates.js';
+// نصوص مشتقة من البيانات باللغة الحالية: أرقام وأعداد وتواريخ وأوقات، وتطبيع البحث.
+import { formatter, language, tr, words } from './i18n.js';
+import { parseKey, toKey } from './dates.js';
 
-const AR_DIGITS = '٠١٢٣٤٥٦٧٨٩';
-
-export const digits = (value) => String(value).replace(/\d/g, (d) => AR_DIGITS[d]);
+/** أرقام نص جاهز مثل الساعة أو رقم الإصدار. للكميات استخدم num. */
+export const digits = (value) => (language() === 'ar' ? String(value).replace(/\d/g, (d) => '٠١٢٣٤٥٦٧٨٩'[d]) : String(value));
+export const num = (n) => formatter('number', (l) => new Intl.NumberFormat(l, { maximumFractionDigits: 1 })).format(n);
 
 /** يحوّل الأرقام العربية والفارسية إلى لاتينية للتحليل. */
 export const latinDigits = (value) =>
@@ -11,35 +12,18 @@ export const latinDigits = (value) =>
     .replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x0660)
     .replace(/[۰-۹]/g, (d) => d.charCodeAt(0) - 0x06f0);
 
-const NOUNS = {
-  task: ['لا مهام', 'مهمة واحدة', 'مهمتان', 'مهام', 'مهمة'],
-  minute: ['٠ دقيقة', 'دقيقة واحدة', 'دقيقتان', 'دقائق', 'دقيقة'],
-  hour: ['٠ ساعة', 'ساعة', 'ساعتان', 'ساعات', 'ساعة'],
-  day: ['٠ يوم', 'يوم واحد', 'يومان', 'أيام', 'يومًا'],
-  result: ['لا نتائج', 'نتيجة واحدة', 'نتيجتان', 'نتائج', 'نتيجة'],
-  image: ['لا صور', 'صورة واحدة', 'صورتان', 'صور', 'صورة'],
-  item: ['لا عناصر', 'عنصر واحد', 'عنصران', 'عناصر', 'عنصرًا'],
-  event: ['لا أحداث', 'حدث واحد', 'حدثان', 'أحداث', 'حدثًا'],
-  reminder: ['لا تذكيرات', 'تذكير واحد', 'تذكيران', 'تذكيرات', 'تذكيرًا'],
-};
-
-/** count(3,'task') ← «٣ مهام» */
+/** count(3, 'task') ← «٣ مهام» */
 export function count(n, noun) {
-  const [zero, one, two, few, many] = NOUNS[noun];
-  if (n === 0) return zero;
-  if (n === 1) return one;
-  if (n === 2) return two;
-  const r = n % 100;
-  if (r >= 3 && r <= 10) return `${digits(n)} ${few}`;
-  return `${digits(n)} ${r >= 11 ? many : NOUNS[noun][4].replace(/ًا$/, '')}`;
+  const forms = words(`count.${noun}`);
+  const form = (n === 0 && forms.zero) || forms[formatter('plural', (l) => new Intl.PluralRules(l)).select(n)] || forms.other;
+  return form.replace('{n}', num(n));
 }
 
 export function duration(minutes) {
   const m = Math.round(minutes);
-  if (m < 60) return count(m, 'minute');
-  const h = Math.floor(m / 60);
-  const rest = m % 60;
-  return rest ? `${count(h, 'hour')} و${count(rest, 'minute')}` : count(h, 'hour');
+  const hours = Math.floor(m / 60);
+  if (!hours) return count(m, 'minute');
+  return m % 60 ? tr('duration.both', { hours: count(hours, 'hour'), minutes: count(m % 60, 'minute') }) : count(hours, 'hour');
 }
 
 /** ٢٥:٠٣ أو ١:٠٥:٠٠ */
@@ -54,29 +38,47 @@ export function clockText(seconds) {
 /** عنوان مختصر للتنبيهات. النص الكامل يبقى في البطاقة. */
 export const brief = (text, max = 60) => { const chars = [...text]; return chars.length > max ? `${chars.slice(0, max - 1).join('').trimEnd()}…` : text; };
 
-export const dayName = (key) => DAY_NAMES[weekday(key)];
-export const monthTitle = (y, m) => `${MONTH_NAMES[m - 1]} ${digits(y)}`;
+export const listText = (items) => items.filter(Boolean).join(words('common.sep'));
+export const ratio = (done, total) => tr('common.ratio', { done: num(done), total: num(total) });
+export const byName = (a, b) => formatter('names', (l) => new Intl.Collator(l)).compare(a.name, b.name);
+
+/* ---------- التواريخ: مفتاح اليوم يُنسّق على UTC فلا ينزاح مع توقيت الجهاز ---------- */
+
+const format = (name, options, date) =>
+  formatter(name, (l) => new Intl.DateTimeFormat(l, { timeZone: 'UTC', ...options })).format(date)
+    .replace('الاثنين', 'الإثنين') // إملاء التصميم المعتمد
+    .replace(/[\u202f\u00a0]/g, ' ');
+const utc = (key) => { const { y, m, d } = parseKey(key); return Date.UTC(y, m - 1, d); };
+
+/** style: long أو short. الاسم القصير في العربية هو الكامل نفسه. */
+export const dayName = (key, style = 'long') => format(`day-${style}`, { weekday: style }, utc(key));
+/** من الأحد (٠) إلى السبت (٦). */
+export const dayNames = (style = 'long') => Array.from({ length: 7 }, (_, i) => format(`day-${style}`, { weekday: style }, Date.UTC(2023, 0, 1 + i)));
+export const monthNames = () => Array.from({ length: 12 }, (_, i) => format('month', { month: 'long' }, Date.UTC(2023, i, 1)));
+export const monthTitle = (y, m) => format('month-year', { month: 'long', year: 'numeric' }, Date.UTC(y, m - 1, 1));
+
+const showsYear = (key, year, today) => year === true || (year === 'auto' && key.slice(0, 4) !== today.slice(0, 4));
 
 /** «الثلاثاء، ١٠ نوفمبر» مع السنة عندما تختلف عن السنة الحالية. */
-export function longDate(key, { year = 'auto', weekdayName = true, today = toKey() } = {}) {
-  const { y, m, d } = parseKey(key);
-  const showYear = year === true || (year === 'auto' && y !== parseKey(today).y);
-  const base = `${digits(d)} ${MONTH_NAMES[m - 1]}${showYear ? ` ${digits(y)}` : ''}`;
-  return weekdayName ? `${dayName(key)}، ${base}` : base;
+export function longDate(key, { year = 'auto', today = toKey() } = {}) {
+  const base = { weekday: 'long', day: 'numeric', month: 'long' };
+  return showsYear(key, year, today) ? format('long-year', { ...base, year: 'numeric' }, utc(key)) : format('long', base, utc(key));
 }
 
-export const shortDate = (key) => longDate(key, { weekdayName: false });
+/** «١٠ نوفمبر» */
+export function shortDate(key, { year = 'auto', today = toKey() } = {}) {
+  const base = { day: 'numeric', month: 'short' };
+  return showsYear(key, year, today) ? format('short-year', { ...base, year: 'numeric' }, utc(key)) : format('short', base, utc(key));
+}
 
+const clock = (time) => { const [h, m] = time.split(':').map(Number); return Date.UTC(2023, 0, 1, h, m); };
 /** «٩:٣٠ ص» */
-export function timeText(time) {
-  const [h, m] = time.split(':').map(Number);
-  return digits(`${h % 12 || 12}:${String(m).padStart(2, '0')} ${h < 12 ? 'ص' : 'م'}`);
-}
+export const timeText = (time) => format('time', { hour: 'numeric', minute: '2-digit', hour12: true }, clock(time));
+export const hourText = (hour) => format('hour', { hour: 'numeric', hour12: true }, clock(`${hour}:00`));
 
 export function momentText(iso) {
   const date = new Date(iso);
-  const time = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`;
-  return `${longDate(toKey(date))} · ${timeText(time)}`;
+  return `${longDate(toKey(date))} · ${timeText(`${date.getHours()}:${date.getMinutes()}`)}`;
 }
 
 /** تطبيع للبحث فقط؛ النص الأصلي لا يتغيّر. */

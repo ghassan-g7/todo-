@@ -1,4 +1,4 @@
-import { answer, AROUND, assert, at, btn, card, cardMenu, choose, DESIGN, eq, pick, press, saves, seed, settle, shot, toastDo, topDialog, THU, TUE, WED } from './lib.mjs';
+import { answer, AROUND, assert, at, btn, card, cardMenu, choose, DESIGN, eq, pick, prefer, press, saves, say, seed, settle, shot, toastDo, topDialog, THU, TUE, WED } from './lib.mjs';
 
 const LONG = 'مراجعة العقد النهائي مع الفريق القانوني والتأكد من كل الملاحق قبل إرسالها إلى العميل يوم الخميس صباحًا مع نسخة من https://example.com/docs/final-contract-v2.pdf';
 const RICH = [
@@ -9,48 +9,48 @@ const RICH = [
 ];
 
 const open = (page, view) => async () => { await page.evaluate(async (v) => { const { app } = await import(new URL('js/ui/ctx.js', document.baseURI).href); app.go(v); }, view); await settle(page); };
-const closeAll = async (page) => {
+export const closeAll = async (page) => {
   for (let i = 0; i < 6 && await page.locator('dialog[open]').count(); i++) {
-    const drop = topDialog(page).getByRole('button', { name: /^(تجاهل|تجاهل التعديلات)$/ });
+    const drop = topDialog(page).getByRole('button', { name: /^(تجاهل|تجاهل التعديلات|Discard|Discard changes)$/ });
     if (await drop.count()) await drop.click(); else await page.keyboard.press('Escape');
     await settle(page);
   }
 };
 
 /** زر التبديل ظاهر، أو هو أول أمر في «خيارات اليوم» على أضيق الشاشات. */
-const swap = async (page, label) => {
+const swap = async (page, label, menu) => {
   if (await btn(page, label).isVisible()) await press(page, label);
-  else { await press(page, 'خيارات اليوم'); await choose(page, label); }
+  else { await press(page, menu); await choose(page, label); }
 };
 /** يغلق التنبيهات كما يفعل المستخدم. */
-const hush = async (page) => { while (await page.locator('.toast-x').count()) { await page.locator('.toast-x').first().click(); await settle(page); } };
+export const hush = async (page) => { while (await page.locator('.toast-x').count()) { await page.locator('.toast-x').first().click(); await settle(page); } };
 
-/** كل شاشة وحوار، بالترتيب. كل مشهد يبدأ بلا حوارات. */
-const scenes = (page) => ({
+/** كل شاشة وحوار، بالترتيب. كل مشهد يبدأ بلا حوارات. t: نصوص اللغة المعروضة، و task و long و find من بيانات المشهد. */
+export const scenes = (page, t, { task = 'تصميم الواجهة', long = LONG, find = 'مراجعة' } = {}) => ({
   board: async () => { await open(page, 'board')(); },
-  toast: async () => { await cardMenu(page, 'تصميم الواجهة', 'أرشفة'); },
-  menu: async () => { await toastDo(page, 'تراجع'); await hush(page); await card(page, 'تصميم الواجهة').locator('.grip').click(); await settle(page); },
-  column: async () => { await btn(page, 'خيارات عمود للإنجاز').click(); await settle(page); },
+  toast: async () => { await cardMenu(page, task, t('card.archive')); },
+  menu: async () => { await toastDo(page, t('common.undo')); await hush(page); await card(page, task).locator('.grip').click(); await settle(page); },
+  column: async () => { await btn(page, t('lane.options', { column: t('column.todo') })).click(); await settle(page); },
   quick: async () => { await page.locator('[data-focus="add-todo"]').click(); await settle(page); },
-  list: async () => { await page.keyboard.press('Escape'); await swap(page, 'عرض القائمة'); },
-  select: async () => { await press(page, 'تحديد'); },
-  details: async () => { await press(page, 'إنهاء التحديد'); await swap(page, 'عرض اللوحة'); await card(page, LONG).locator('.card-title').click(); await settle(page); },
-  'details-end': async () => { await card(page, LONG).locator('.card-title').click(); await topDialog(page).locator('.dlg-body').evaluate((n) => { n.scrollTop = n.scrollHeight / 2; }); await settle(page); },
+  list: async () => { await page.keyboard.press('Escape'); await swap(page, t('day.asList'), t('day.menu')); },
+  select: async () => { await press(page, t('list.select')); },
+  details: async () => { await press(page, t('list.selectEnd')); await swap(page, t('day.asBoard'), t('day.menu')); await card(page, long).locator('.card-title').click(); await settle(page); },
+  'details-end': async () => { await card(page, long).locator('.card-title').click(); await topDialog(page).locator('.dlg-body').evaluate((n) => { n.scrollTop = n.scrollHeight / 2; }); await settle(page); },
   new: async () => { await page.locator('.new-btn').click(); await settle(page); },
-  picker: async () => { await press(page, 'اختيار تاريخ'); },
-  filter: async () => { await press(page, 'تصفية'); },
-  rollover: async () => { await press(page, 'خيارات اليوم'); await choose(page, 'ترحيل غير المنجز'); },
-  summary: async () => { await press(page, 'خيارات اليوم'); await choose(page, 'ملخص اليوم'); },
-  settings: async () => { await btn(page, 'الإعدادات').click(); await settle(page); },
-  'settings-end': async () => { await btn(page, 'الإعدادات').click(); await topDialog(page).locator('.dlg-body').evaluate((n) => { n.scrollTop = n.scrollHeight; }); await settle(page); },
+  picker: async () => { await press(page, t('day.pick')); },
+  filter: async () => { await press(page, t('filter.button')); },
+  rollover: async () => { await press(page, t('day.menu')); await choose(page, t('day.rollover')); },
+  summary: async () => { await press(page, t('day.menu')); await choose(page, t('nav.summary')); },
+  settings: async () => { await btn(page, t('nav.settings')).click(); await settle(page); },
+  'settings-end': async () => { await btn(page, t('nav.settings')).click(); await topDialog(page).locator('.dlg-body').evaluate((n) => { n.scrollTop = n.scrollHeight; }); await settle(page); },
   calendar: open(page, 'calendar'),
-  week: async () => { await page.locator('.calendar-view .seg button', { hasText: 'أسبوع' }).click(); await settle(page); },
-  search: async () => { await open(page, 'search')(); await page.getByLabel('نص البحث').fill('مراجعة'); await page.locator('.filter-panel summary').click(); await settle(page); },
+  week: async () => { await page.locator('.calendar-view .seg button', { hasText: t('calendar.week') }).click(); await settle(page); },
+  search: async () => { await open(page, 'search')(); await page.getByLabel(t('search.label')).fill(find); await page.locator('.filter-panel summary').click(); await settle(page); },
   inbox: open(page, 'inbox'), stats: open(page, 'stats'), archive: open(page, 'archive'), trash: open(page, 'trash'),
 });
 
 /** يفحص ما هو ظاهر الآن في الطبقة العليا. */
-const audit = (page, { touch }) => page.evaluate(({ touch }) => {
+const audit = (page, { touch, lang = 'ar' }) => page.evaluate(({ touch, lang }) => {
   const out = [];
   const vw = document.documentElement.clientWidth;
   const vh = innerHeight;
@@ -114,8 +114,8 @@ const audit = (page, { touch }) => page.evaluate(({ touch }) => {
   for (const el of top.querySelectorAll('button, a[href], input, select, textarea, summary')) {
     if (!seen(el) || el.matches('.sr') || (top === document.body && el.closest('dialog'))) continue;
     const label = name(el);
-    const own = el.closest('[dir="auto"]') || el.matches('a.mark'); // نص كتبه المستخدم
-    if (!label || (!own && !/[؀-ۿ]/.test(label))) out.push(`بلا اسم عربي: ${tell(el)}`);
+    const own = el.closest('[dir="auto"]') || el.matches('a') || (el.closest('label') ?? el).querySelector('bdi, [dir="auto"], [lang]'); // نص كتبه المستخدم، أو اسم لغة مكتوب بها
+    if (!label || (!own && !(lang === 'ar' ? /[؀-ۿ]/ : /[A-Za-z\d]/).test(label))) out.push(`بلا اسم بلغة الواجهة: ${tell(el)}`);
     if (el.disabled) continue;
     const target = el.matches('input[type="checkbox"], input[type="radio"]') ? el.closest('label') ?? el : el;
     const r = target.getBoundingClientRect();
@@ -131,41 +131,43 @@ const audit = (page, { touch }) => page.evaluate(({ touch }) => {
     if (touch && (r.width < (el.matches('.bar-col') ? 42 : 43.5) || r.height < 43.5) && !el.matches('a.mark')) out.push(`هدف صغير ${Math.round(r.width)}×${Math.round(r.height)}: ${tell(el)}`);
   }
   return [...new Set(out)];
-}, { touch });
+}, { touch, lang });
 
 /** يمر على المشاهد كلها بمقاس واحد ويجمع ما يحتاج إصلاحاً. */
-function sweep(size, { prefix, keep = [] }) {
+function sweep(size, { prefix, keep = [] }, lang = 'ar') {
+  const t = say(lang);
   return async ({ open: start }) => {
     const page = await start({ now: at(2026, 11, 10, 11), ...size });
     if (size.font) { const cdp = await page.context().newCDPSession(page); await cdp.send('Page.enable'); await cdp.send('Page.setFontSizes', { fontSizes: { standard: size.font, fixed: Math.round(size.font * 0.8) } }); await settle(page); }
     await seed(page, RICH);
+    if (lang !== 'ar') await prefer(page, { language: lang });
     const step = async (title, item) => { await hush(page); await cardMenu(page, title, item); };
-    await step('مراجعة المحاضرة', 'تثبيت ضمن أهم ثلاث');
-    await step('شراء دفتر جديد', 'أرشفة');
-    await step('دفع الفاتورة', 'نقل إلى السلة');
-    await step('ترتيب الملفات', 'نقل إلى تاريخ');
+    await step('مراجعة المحاضرة', t('card.pin'));
+    await step('شراء دفتر جديد', t('card.archive'));
+    await step('دفع الفاتورة', t('card.trash'));
+    await step('ترتيب الملفات', t('card.toDate'));
     await pick(page, WED);
-    await step('كتابة التقرير', 'بدء جلسة تركيز');
-    await answer(page, 'ابدأ');
+    await step('كتابة التقرير', t('card.focus'));
+    await answer(page, t('focus.start'));
     await page.clock.runFor(33000); // يظهر تنبيه الموعد خلال نصف دقيقة
     await settle(page);
     await hush(page);
     const found = [];
-    for (const [name, go] of Object.entries(scenes(page))) {
+    for (const [name, go] of Object.entries(scenes(page, t))) {
       await closeAll(page);
       await go();
-      eq([await page.evaluate(() => document.documentElement.lang + document.documentElement.dir)], ['arrtl']);
+      eq([await page.evaluate(() => document.documentElement.lang + document.documentElement.dir)], [lang === 'ar' ? 'arrtl' : 'enltr']);
       for (const theme of ['dark', 'light']) {
         await page.evaluate((t) => { document.documentElement.dataset.theme = t; }, theme);
         await settle(page);
-        for (const issue of await audit(page, { touch: !!size.mobile })) found.push(`${name}${theme === 'light' ? ' (فاتح)' : ''}: ${issue}`);
-        if (keep.includes(name) || keep.includes(`${name}-${theme}`)) await shot(page, `${prefix}-${name}${theme === 'light' ? '-light' : ''}`);
+        for (const issue of await audit(page, { touch: !!size.mobile, lang })) found.push(`${name}${theme === 'light' ? ' (فاتح)' : ''}: ${issue}`);
+        if (keep.includes(name) || keep.includes(`${name}-${theme}`)) await shot(page, `${lang === 'ar' ? '' : `${lang}-`}${prefix}-${name}${theme === 'light' ? '-light' : ''}`);
       }
       await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
     }
     await closeAll(page);
     assert.equal(found.length, 0, `${found.length} ملاحظة:\n${[...new Set(found.map((x) => x.replace(/^[^:]+: /, '')))].map((x) => `${x}  [${[...new Set(found.filter((f) => f.endsWith(`: ${x}`)).map((f) => f.split(':')[0]))].slice(0, 4).join('، ')}]`).join('\n')}`);
-    return `${Object.keys(scenes(page)).length} شاشة وحوارًا في المظهرين`;
+    return `${Object.keys(scenes(page, t)).length} شاشة وحوارًا في المظهرين`;
   };
 }
 
@@ -177,7 +179,7 @@ async function hovers({ open: start }) {
   await cdp.send('DOM.enable');
   await cdp.send('CSS.enable');
   const found = [];
-  const all = scenes(page);
+  const all = scenes(page, say('ar'));
   all.menu = async () => { await card(page, 'تصميم الواجهة').locator('.grip').click(); await settle(page); };
   for (const name of ['board', 'menu', 'list', 'details', 'details-end', 'new', 'picker', 'filter', 'rollover', 'settings', 'calendar', 'week', 'search', 'inbox', 'stats']) {
     await closeAll(page);
@@ -202,16 +204,19 @@ async function hovers({ open: start }) {
 }
 
 const ALL = ['board', 'toast', 'menu', 'list', 'details', 'details-end', 'new', 'picker', 'filter', 'rollover', 'summary', 'settings', 'settings-end', 'calendar', 'week', 'search', 'inbox', 'stats', 'archive', 'trash'];
-export default {
-  '20أ سطح المكتب ١٥٨٦×٩٩٢': sweep({ width: 1586, height: 992 }, { prefix: 'desktop', keep: ALL }),
-  '20ب سطح المكتب ١٢٨٠×٧٢٠': sweep({ width: 1280, height: 720 }, { prefix: 'laptop', keep: ['board-dark'] }),
-  '20ج نافذة ١٠٢٤×٧٦٨': sweep({ width: 1024, height: 768 }, { prefix: 'small', keep: ['board-dark'] }),
-  '20د جوال ٣٩٠×٨٤٤ (محاكاة لمس)': sweep({ width: 390, height: 844, mobile: true }, { prefix: 'mobile', keep: ALL }),
-  '20هـ جوال ٣٦٠×٧٤٠ (محاكاة لمس)': sweep({ width: 360, height: 740, mobile: true }, { prefix: 'mobile360', keep: ['board-dark', 'calendar-dark', 'details-dark', 'picker-dark'] }),
-  '20و جوال أفقي ٧٤٠×٣٦٠ (محاكاة لمس)': sweep({ width: 740, height: 360, mobile: true }, { prefix: 'landscape', keep: ['board-dark', 'quick-dark'] }),
-  '20ز جهاز لوحي ١١٨٠×٨٢٠ (محاكاة لمس)': sweep({ width: 1180, height: 820, mobile: true }, { prefix: 'tablet', keep: ['board-dark'] }),
-  '20ح تكبير الصفحة ٢٠٠٪ على ١٥٨٦×٩٩٢': sweep({ width: 793, height: 496 }, { prefix: 'zoom200', keep: ['board-dark', 'details-dark'] }),
-  '20ط خط المتصفح ٢٠ بكسل على ١٥٨٦×٩٩٢': sweep({ width: 1586, height: 992, font: 20 }, { prefix: 'font20', keep: ['board-dark'] }),
-  '20ك تباين حالات المرور': hovers,
-  '20ي خط المتصفح ٣٢ بكسل على ١٥٨٦×٩٩٢': sweep({ width: 1586, height: 992, font: 32 }, { prefix: 'font32', keep: ['board-dark'] }),
+const SIZES = {
+  '20أ سطح المكتب ١٥٨٦×٩٩٢': [{ width: 1586, height: 992 }, { prefix: 'desktop', keep: ALL }],
+  '20ب سطح المكتب ١٢٨٠×٧٢٠': [{ width: 1280, height: 720 }, { prefix: 'laptop', keep: ['board-dark'] }],
+  '20ج نافذة ١٠٢٤×٧٦٨': [{ width: 1024, height: 768 }, { prefix: 'small', keep: ['board-dark'] }],
+  '20د جوال ٣٩٠×٨٤٤ (محاكاة لمس)': [{ width: 390, height: 844, mobile: true }, { prefix: 'mobile', keep: ALL }],
+  '20هـ جوال ٣٦٠×٧٤٠ (محاكاة لمس)': [{ width: 360, height: 740, mobile: true }, { prefix: 'mobile360', keep: ['board-dark', 'calendar-dark', 'details-dark', 'picker-dark', 'settings-dark'] }],
+  '20و جوال أفقي ٧٤٠×٣٦٠ (محاكاة لمس)': [{ width: 740, height: 360, mobile: true }, { prefix: 'landscape', keep: ['board-dark', 'quick-dark'] }],
+  '20ز جهاز لوحي ١١٨٠×٨٢٠ (محاكاة لمس)': [{ width: 1180, height: 820, mobile: true }, { prefix: 'tablet', keep: ['board-dark'] }],
+  '20ح تكبير الصفحة ٢٠٠٪ على ١٥٨٦×٩٩٢': [{ width: 793, height: 496 }, { prefix: 'zoom200', keep: ['board-dark', 'details-dark'] }],
+  '20ط خط المتصفح ٢٠ بكسل على ١٥٨٦×٩٩٢': [{ width: 1586, height: 992, font: 20 }, { prefix: 'font20', keep: ['board-dark'] }],
+  '20ي خط المتصفح ٣٢ بكسل على ١٥٨٦×٩٩٢': [{ width: 1586, height: 992, font: 32 }, { prefix: 'font32', keep: ['board-dark'] }],
+  '20ل شاشة عريضة ٢٥٦٠×١٤٤٠': [{ width: 2560, height: 1440 }, { prefix: 'wide', keep: ['board-dark'] }],
 };
+const inLanguage = (lang, suffix = '') => Object.fromEntries(Object.entries(SIZES).map(([name, [size, shots]]) => [`${name}${suffix}`, sweep(size, shots, lang)]));
+
+export default { ...inLanguage('ar'), '20ك تباين حالات المرور': hovers, ...inLanguage('en', ' · English') };

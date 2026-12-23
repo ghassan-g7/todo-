@@ -7,10 +7,10 @@ import { addTask } from './tasks.js';
 /** تسمية أو مشروع. الاسم المطابق يعيد الموجود بدل إنشاء نسخة ثانية. */
 export function saveTag(t, store, { id = null, name, color = 'purple' }) {
   const text = String(name ?? '').trim().slice(0, 40);
-  if (!text) throw new UserError('اكتب الاسم أولًا');
+  if (!text) throw new UserError('error.name');
   const twin = t.all(store).find((x) => x.id !== id && fold(x.name) === fold(text));
   if (twin) {
-    if (id) throw new UserError('هذا الاسم مستخدم من قبل');
+    if (id) throw new UserError('error.nameTaken');
     return twin;
   }
   if (id) return t.patch(store, id, { name: text, color });
@@ -49,7 +49,7 @@ export const templateFields = ({ fields }) => ({
 
 export function useTemplate(t, templateId, { date, columnId }) {
   const tpl = t.get('templates', templateId);
-  if (!tpl) throw new UserError('لم يعد هذا القالب موجودًا');
+  if (!tpl) throw new UserError('error.templateGone');
   return addTask(t, { ...templateFields(tpl), title: tpl.fields.title.slice(0, 200), date, columnId });
 }
 

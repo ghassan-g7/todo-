@@ -2,6 +2,9 @@
 import { startOfNextDay, toKey } from '../core/dates.js';
 import { newId } from '../core/ids.js';
 import { UserError } from '../core/schema.js';
+import { num } from '../core/text.js';
+
+export const MAX_MINUTES = 600;
 
 const ms = (iso) => Date.parse(iso);
 
@@ -16,8 +19,8 @@ export const activeSession = (source) => {
 };
 
 export function startFocus(t, task, minutes) {
-  if (activeSession(t)) throw new UserError('هناك جلسة تركيز جارية. أنهها قبل بدء جلسة جديدة');
-  if (!(minutes >= 1 && minutes <= 600)) throw new UserError('اختر مدة بين دقيقة واحدة و٦٠٠ دقيقة');
+  if (activeSession(t)) throw new UserError('error.focusRunning');
+  if (!(minutes >= 1 && minutes <= MAX_MINUTES)) throw new UserError('error.focusRange', { max: num(MAX_MINUTES) });
   return t.put('sessions', {
     id: newId(), taskId: task.id, taskTitle: task.title, planned: Math.round(minutes * 60),
     status: 'running', segments: [[t.iso, null]], createdAt: t.iso,

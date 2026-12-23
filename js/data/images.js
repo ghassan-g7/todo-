@@ -1,15 +1,16 @@
 // صور الأغلفة: تُصغّر محلياً وتُخزّن كبايتات، ولا تُرسل إلى أي مكان.
 import { newId } from '../core/ids.js';
 import { UserError } from '../core/schema.js';
+import { num } from '../core/text.js';
 
 const MAX_SIDE = 1280;
-const MAX_FILE = 40 * 1024 * 1024;
+const MAX_MB = 40;
 
 export async function prepareImage(file) {
-  if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') throw new UserError('اختر ملف صورة (JPEG أو PNG أو WebP)');
-  if (file.size > MAX_FILE) throw new UserError('الصورة كبيرة جدًا. الحد الأقصى ٤٠ ميغابايت');
+  if (!file.type.startsWith('image/') || file.type === 'image/svg+xml') throw new UserError('error.imageType');
+  if (file.size > MAX_MB * 1024 * 1024) throw new UserError('error.imageBig', { size: num(MAX_MB) });
   let bitmap;
-  try { bitmap = await createImageBitmap(file); } catch { throw new UserError('تعذّرت قراءة هذه الصورة. جرّب صورة أخرى'); }
+  try { bitmap = await createImageBitmap(file); } catch { throw new UserError('error.imageRead'); }
   const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -17,7 +18,7 @@ export async function prepareImage(file) {
   canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/webp', 0.82));
-  if (!blob) throw new UserError('تعذّر تجهيز الصورة. جرّب صورة أخرى');
+  if (!blob) throw new UserError('error.imageMake');
   return { id: newId(), type: blob.type, bytes: await blob.arrayBuffer() };
 }
 

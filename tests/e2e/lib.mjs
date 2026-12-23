@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import { serve } from './server.mjs';
+import ar from '../../js/i18n/ar.js';
+import en from '../../js/i18n/en.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 // MAHAMI_PLAYWRIGHT: مجلد فيه node_modules إن لم تُثبَّت الحزمة داخل tests
@@ -18,6 +20,8 @@ export const MON = '2026-11-09';
 export const TUE = '2026-11-10';
 export const WED = '2026-11-11';
 export const THU = '2026-11-12';
+/** نص الواجهة من القاموس: say('en')('card.archive') ← Archive */
+export const say = (lang) => (key, params = {}) => ({ ar, en })[lang][key].replace(/\{(\w+)\}/g, (_, k) => params[k]);
 export const at = (y, m, d, h = 12, min = 0) => new Date(y, m - 1, d, h, min);
 
 export async function start() {
@@ -27,9 +31,9 @@ export async function start() {
   const foreign = [];
   const contexts = [];
 
-  async function context({ width = 1586, height = 992, mobile = false, motion = false, sw = 'block', tz, home = server.url } = {}) {
+  async function context({ width = 1586, height = 992, mobile = false, motion = false, sw = 'block', tz, home = server.url, locale = 'ar', scheme = 'light' } = {}) {
     const ctx = await browser.newContext({
-      viewport: { width, height }, locale: 'ar', acceptDownloads: true, serviceWorkers: sw, timezoneId: tz,
+      viewport: { width, height }, locale, colorScheme: scheme, acceptDownloads: true, serviceWorkers: sw, timezoneId: tz,
       reducedMotion: motion ? 'no-preference' : 'reduce',
       ...(mobile && { isMobile: true, hasTouch: true, deviceScaleFactor: 2 }),
     });
@@ -83,6 +87,15 @@ export const disk = (page) => page.evaluate(() => new Promise((resolve, reject) 
 }));
 export const saved = async (page, title) => (await disk(page)).tasks.filter((x) => x.title === title);
 export const rev = async (page) => (await disk(page)).meta.find((m) => m.id === 'rev').value;
+
+/** يحفظ تفضيلات بعملية التطبيق نفسها. الاختيار من شاشة الإعدادات يختبره i18n.mjs. */
+export const prefer = async (page, fields) => {
+  await page.evaluate(async (f) => {
+    const [{ app }, O] = await Promise.all(['js/ui/ctx.js', 'js/app/organize.js'].map((p) => import(new URL(p, document.baseURI).href)));
+    await app.run((t) => O.setPrefs(t, f));
+  }, fields);
+  await settle(page);
+};
 
 /** تجهيز بيانات تجريبية بعمليات التطبيق نفسها. rows: { title, date, col, label:[اسم,لون], project, steps:[منجز,كل], ... } */
 export async function seed(page, rows) {
@@ -148,6 +161,12 @@ export async function drag(page, from, to, { hold = false, by = 'grip' } = {}) {
   await saves(page);
 }
 
+/** ينتظر تحقق شرط غير متزامن. waitForFunction لا تنتظر الوعود: تعد الوعد نفسه نجاحًا فتعود فورًا. */
+export const until = async (page, condition, arg) => {
+  for (let i = 0; i < 100; i++) { if (await page.evaluate(condition, arg)) return; await page.waitForTimeout(100); }
+  assert.fail(`لم يتحقق الشرط خلال ١٠ ثوانٍ: ${condition}`);
+};
+
 /** ينتظر اكتمال كل ما في طابور الحفظ. */
 export const saves = async (page) => {
   await settle(page);
@@ -168,9 +187,9 @@ export const pick = async (page, key) => { // منتقي التاريخ: ينت�
   for (let guard = 0; guard < 40; guard++) {
     const year = Number((await picker.locator('.year output').textContent()).replace(/[٠-٩]/g, (d) => d.charCodeAt(0) - 0x660));
     if (year === y) break;
-    await picker.getByRole('button', { name: year < y ? 'السنة التالية' : 'السنة السابقة' }).click();
+    await picker.locator('.year button').nth(year < y ? 1 : 0).click();
   }
-  await picker.getByLabel('الشهر', { exact: true }).selectOption(String(m));
+  await picker.locator('.pick-head select').selectOption(String(m));
   await picker.locator(`[data-key="${key}"]`).click();
   await saves(page);
 };

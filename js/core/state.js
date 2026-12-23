@@ -175,6 +175,7 @@ export class Mutation {
         title: task.title,
         columnId: task.columnId,
         columnName: column?.name ?? null,
+        ...(column?.renamed && { columnRenamed: true }),
         color: column?.color ?? null,
         done: column?.role === 'done',
         steps: task.checklist.length ? [task.checklist.filter((i) => i.done).length, task.checklist.length] : null,

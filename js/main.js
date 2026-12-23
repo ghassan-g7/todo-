@@ -1,5 +1,6 @@
 // نقطة الإقلاع: تربط التخزين بالشاشات، وتدير الوقت والأخطاء والتنقل.
 import { toKey } from './core/dates.js';
+import { direction, isRtl, language, resolveLanguage, setLanguage, tr, tx, val } from './core/i18n.js';
 import { brief, clockText, count, longDate } from './core/text.js';
 import { DEFAULT_PREFS, UserError } from './core/schema.js';
 import { dayTasks, movedAway, NO_FILTERS } from './core/query.js';
@@ -12,7 +13,7 @@ import { hasDueReminders, takeDueReminders } from './app/reminders.js';
 import { generate, pendingOccurrences } from './app/series.js';
 import { app, notice } from './ui/ctx.js';
 import { h, icon, iconButton, isNarrow, mount } from './ui/dom.js';
-import { announce, hasDialog, openMenu, toast, whenIdle } from './ui/overlay.js';
+import { announce, hasDialog, openMenu, relocalize, toast, whenIdle } from './ui/overlay.js';
 import { initDrag, isDragging } from './ui/drag.js';
 import { initPwa, quietCheck } from './ui/pwa.js';
 import { checkLegacy, downloadLegacy, exportBackup } from './ui/transfer.js';
@@ -31,52 +32,50 @@ const { ui } = app;
 const PLACE_KEY = 'mahami.place';
 const LOOK_KEY = 'mahami.look';
 
-const VIEWS = {
-  board: ['اللوحة', dayView], calendar: ['التقويم', calendarView], archive: ['الأرشيف', archiveView],
-  inbox: ['الوارد', inboxView], stats: ['الإحصائيات', statsView], trash: ['سلة المحذوفات', trashView], search: ['البحث', searchView],
-};
+const VIEWS = { board: dayView, calendar: calendarView, archive: archiveView, inbox: inboxView, stats: statsView, trash: trashView, search: searchView };
+const viewName = (view) => tr(`nav.${view}`);
 
 /* ---------- الهيكل ---------- */
 
 const moreItems = () => [
-  isNarrow() && { label: 'الأرشيف', icon: 'archive', run: () => app.go('archive') },
-  !isNarrow() && { label: 'الوارد', icon: 'inbox', run: () => app.go('inbox') },
-  !isNarrow() && { label: 'الإحصائيات', icon: 'chart', run: () => app.go('stats') },
-  { label: 'سلة المحذوفات', icon: 'trash', run: () => app.go('trash') },
-  { label: 'ملخص اليوم', icon: 'note', run: () => cmd.summaryDialog(ui.date) },
-  { label: 'الإعدادات', icon: 'gear', run: openSettings },
+  isNarrow() && { label: tr('nav.archive'), icon: 'archive', run: () => app.go('archive') },
+  !isNarrow() && { label: tr('nav.inbox'), icon: 'inbox', run: () => app.go('inbox') },
+  !isNarrow() && { label: tr('nav.stats'), icon: 'chart', run: () => app.go('stats') },
+  { label: tr('nav.trash'), icon: 'trash', run: () => app.go('trash') },
+  { label: tr('nav.summary'), icon: 'note', run: () => cmd.summaryDialog(ui.date) },
+  { label: tr('nav.settings'), icon: 'gear', run: openSettings },
 ];
-const openMore = (e) => openMenu(e.currentTarget, moreItems(), { title: 'المزيد' });
+const openMore = (e) => openMenu(e.currentTarget, moreItems, { title: tx('nav.more') });
 
 function topbar() {
-  const tab = (view) => h('button.tab', { type: 'button', 'data-focus': `tab-${view}`, 'aria-current': ui.view === view ? 'page' : null, onClick: () => app.go(view) }, VIEWS[view][0]);
+  const tab = (view) => h('button.tab', { type: 'button', 'data-focus': `tab-${view}`, 'aria-current': ui.view === view ? 'page' : null, onClick: () => app.go(view) }, viewName(view));
   const extra = ['inbox', 'stats', 'trash'].includes(ui.view);
   return h('header.topbar',
-    h('button.brand', { type: 'button', 'aria-label': 'مهامي، فتح لوحة اليوم', onClick: () => { app.go('board'); app.selectDate(toKey()); } },
-      h('span.logo', { 'aria-hidden': 'true' }, icon('check')), h('span.wordmark', 'مهامي')),
-    h('nav.tabs', { 'aria-label': 'التنقل الرئيسي' }, tab('board'), tab('calendar'), tab('archive'),
-      h('button.tab.more', { type: 'button', 'aria-haspopup': 'menu', 'data-focus': 'more', 'aria-current': extra ? 'page' : null, onClick: openMore }, extra ? VIEWS[ui.view][0] : 'المزيد', icon('down'))),
+    h('button.brand', { type: 'button', 'aria-label': tr('nav.home'), onClick: () => { app.go('board'); app.selectDate(toKey()); } },
+      h('span.logo', { 'aria-hidden': 'true' }, icon('check')), h('span.wordmark', tr('app.name'))),
+    h('nav.tabs', { 'aria-label': tr('nav.main') }, tab('board'), tab('calendar'), tab('archive'),
+      h('button.tab.more', { type: 'button', 'aria-haspopup': 'menu', 'data-focus': 'more', 'aria-current': extra ? 'page' : null, onClick: openMore }, extra ? viewName(ui.view) : tr('nav.more'), icon('down'))),
     h('div.top-actions',
-      iconButton('gear', 'الإعدادات', { 'data-focus': 'settings', onClick: openSettings }),
-      iconButton('search', 'البحث', { 'data-focus': 'search', 'aria-current': ui.view === 'search' ? 'page' : null, onClick: () => { app.go('search'); document.querySelector('[data-focus="search-input"]')?.focus(); } }),
-      h('button.new-btn', { type: 'button', 'data-focus': 'new', 'aria-label': ui.view === 'inbox' ? 'مهمة جديدة في الوارد' : `مهمة جديدة في ${longDate(ui.date)}`, onClick: () => newTask() }, icon('plus'), h('span', 'مهمة جديدة'))));
+      iconButton('gear', tr('nav.settings'), { 'data-focus': 'settings', onClick: openSettings }),
+      iconButton('search', tr('nav.search'), { 'data-focus': 'search', 'aria-current': ui.view === 'search' ? 'page' : null, onClick: () => { app.go('search'); document.querySelector('[data-focus="search-input"]')?.focus(); } }),
+      h('button.new-btn', { type: 'button', 'data-focus': 'new', 'aria-label': ui.view === 'inbox' ? tr('new.inInbox') : tr('new.on', { date: longDate(ui.date) }), onClick: () => newTask() }, icon('plus'), h('span', tr('new.button')))));
 }
 
 function bottomNav() {
-  const item = (view, glyph, label, run) => h('button.nav-item', { type: 'button', 'data-focus': `nav-${view}`, 'aria-current': ui.view === view ? 'page' : null, onClick: run }, icon(glyph), h('span', label));
+  const item = (view, glyph, run, label = viewName(view)) => h('button.nav-item', { type: 'button', 'data-focus': `nav-${view}`, 'aria-current': ui.view === view ? 'page' : null, onClick: run }, icon(glyph), h('span', label));
   const extra = ['archive', 'trash', 'search'].includes(ui.view);
-  return h('nav.bottom-nav', { 'aria-label': 'التنقل السفلي' },
-    item('inbox', 'inbox', 'الوارد', () => app.go('inbox')),
-    item('board', 'board', 'اليوم', () => { app.go('board'); app.selectDate(toKey()); }),
-    item('calendar', 'calendar', 'التقويم', () => app.go('calendar')),
-    item('stats', 'chart', 'الإحصائيات', () => app.go('stats')),
-    h('button.nav-item', { type: 'button', 'data-focus': 'nav-more', 'aria-haspopup': 'menu', 'aria-current': extra ? 'page' : null, onClick: openMore }, icon('menu'), h('span', 'المزيد')));
+  return h('nav.bottom-nav', { 'aria-label': tr('nav.bottom') },
+    item('inbox', 'inbox', () => app.go('inbox')),
+    item('board', 'board', () => { app.go('board'); app.selectDate(toKey()); }, tr('common.today')),
+    item('calendar', 'calendar', () => app.go('calendar')),
+    item('stats', 'chart', () => app.go('stats')),
+    h('button.nav-item', { type: 'button', 'data-focus': 'nav-more', 'aria-haspopup': 'menu', 'aria-current': extra ? 'page' : null, onClick: openMore }, icon('menu'), h('span', tr('nav.more'))));
 }
 
 const notices = () => ui.notices.length > 0 && h('div.notices', { 'data-key': 'notices' }, ui.notices.map((n) =>
-  h('div.notice', { role: 'status', 'data-key': `n-${n.id}` }, h('span', n.text),
-    h('button.link-btn', { type: 'button', onClick: () => { if (!n.keep) notice(n.id, null); n.run(); } }, n.action),
-    iconButton('close', 'إخفاء', { onClick: () => notice(n.id, null) }))));
+  h('div.notice', { role: 'status', 'data-key': `n-${n.id}` }, h('span', val(n.text)),
+    h('button.link-btn', { type: 'button', onClick: () => { if (!n.keep) notice(n.id, null); n.run(); } }, val(n.action)),
+    iconButton('close', tr('common.hide'), { onClick: () => notice(n.id, null) }))));
 
 const remaining = (s) => Math.max(0, s.planned - elapsed(s));
 
@@ -84,12 +83,12 @@ function focusBar() {
   const s = activeSession(app.state);
   if (!s) return null;
   const paused = s.status === 'paused';
-  return h('section.focus-bar', { 'aria-label': 'جلسة التركيز', 'data-key': 'focus-bar' },
+  return h('section.focus-bar', { 'aria-label': tr('focus.bar'), 'data-key': 'focus-bar' },
     icon('timer'),
     h('span.focus-clock', { 'data-clock': true, role: 'timer' }, clockText(remaining(s))),
     h('button.focus-title', { type: 'button', dir: 'auto', onClick: () => cmd.showTask(s.taskId) }, s.taskTitle),
-    h('button.btn.small', { type: 'button', 'data-focus': 'focus-toggle', onClick: () => app.run((t) => (paused ? resumeFocus(t) : pauseFocus(t)), { onSuccess: () => announce(paused ? 'استُؤنفت الجلسة' : 'أُوقفت الجلسة مؤقتًا') }) }, icon(paused ? 'play' : 'pause'), paused ? 'استئناف' : 'إيقاف مؤقت'),
-    h('button.btn.small', { type: 'button', onClick: () => endFocus(false) }, icon('stop'), 'إنهاء'));
+    h('button.btn.small', { type: 'button', 'data-focus': 'focus-toggle', onClick: () => app.run((t) => (paused ? resumeFocus(t) : pauseFocus(t)), { onSuccess: () => announce(tr(paused ? 'focus.resumed' : 'focus.paused')) }) }, icon(paused ? 'play' : 'pause'), tr(paused ? 'focus.resume' : 'focus.pause')),
+    h('button.btn.small', { type: 'button', onClick: () => endFocus(false) }, icon('stop'), tr('focus.end')));
 }
 
 let draw = null;
@@ -99,25 +98,50 @@ app.render = () => {
   if (!draw) return;
   if (isDragging()) { stale = true; return; }
   stale = false;
-  applyLook();
+  const turned = applyLook();
   draw();
+  turned?.();
 };
 app.renderStage = () => document.querySelectorAll('.stages > span').forEach((n, i) => n.classList.toggle('on', i === ui.stage));
 
 const systemLight = matchMedia('(prefers-color-scheme: light)');
 systemLight.addEventListener('change', () => app.render());
+window.addEventListener('languagechange', () => app.render());
 
+/** اللغة والمظهر من التفضيلات. تعيد دالة تكمل تبديل اللغة بعد الرسم، إن تبدّلت. */
 function applyLook() {
-  const { theme, background, accent } = app.prefs;
+  const { language: chosen, theme, background, accent } = app.prefs;
   const mode = theme === 'system' ? (systemLight.matches ? 'light' : 'dark') : theme;
   const el = document.documentElement;
-  if (el.dataset.theme !== mode) {
-    el.dataset.theme = mode;
-    document.querySelector('meta[name="theme-color"]').content = mode === 'light' ? '#f3f5f9' : '#10121b';
-  }
+  el.dataset.theme = mode;
+  setMeta('theme-color', mode === 'light' ? '#f3f5f9' : '#10121b');
   el.dataset.bg = background;
   el.dataset.accent = accent;
-  try { localStorage.setItem(LOOK_KEY, JSON.stringify({ theme, background, accent })); } catch { /* المظهر محفوظ في قاعدة البيانات */ }
+  // نسخة يقرؤها boot.js قبل أول رسم
+  try { localStorage.setItem(LOOK_KEY, JSON.stringify({ language: chosen, theme, background, accent })); } catch { /* التفضيلات محفوظة في قاعدة البيانات */ }
+  return applyLanguage(resolveLanguage(chosen));
+}
+
+const setMeta = (name, content) => { document.querySelector(`meta[name="${name}"]`).content = content; };
+
+function namePage() {
+  document.title = tr('app.name');
+  setMeta('apple-mobile-web-app-title', tr('app.name'));
+  setMeta('description', tr('app.description'));
+}
+
+/** يبدّل اللغة والاتجاه في مكانهما: الحوارات والمسودات وموضع التمرير تبقى. */
+function applyLanguage(next) {
+  if (!setLanguage(next)) return null;
+  const el = document.documentElement;
+  const scrolled = [...document.querySelectorAll('.board, .pins')].map((n) => [n, Math.abs(n.scrollLeft)]);
+  el.lang = next;
+  el.dir = direction();
+  namePage();
+  return () => {
+    relocalize();
+    for (const [n, x] of scrolled) n.scrollLeft = isRtl() ? -x : x;
+  };
 }
 
 /* ---------- التنقل ---------- */
@@ -130,7 +154,7 @@ app.go = (view, { push = true } = {}) => {
   if (push) history.pushState({ view }, '');
   app.savePlace();
   app.render();
-  announce(VIEWS[view][0]);
+  announce(viewName(view));
   if (view === 'board') settleStage();
 };
 window.addEventListener('popstate', (e) => { if (!hasDialog()) app.go(VIEWS[e.state?.view] ? e.state.view : 'board', { push: false }); });
@@ -186,13 +210,12 @@ let closeAlert = null;
 function saveFailed(error, fn, retry) {
   unsaved.push({ fn, retry });
   closeAlert?.();
-  const full = error.cause?.name === 'QuotaExceededError';
-  closeAlert = toast(`تعذّر الحفظ على هذا الجهاز. ${full ? 'المساحة ممتلئة. ' : ''}لم يُطبّق آخر تغيير، وما كتبته ما زال متاحًا.`, {
+  closeAlert = toast(tx(error.cause?.name === 'QuotaExceededError' ? 'save.failedFull' : 'save.failed'), {
     kind: 'error', ms: 2 ** 30,
     onDismiss: () => { unsaved.length = 0; closeAlert = null; }, // إغلاقه يعني التخلي عن المحاولة، فلا تتكرر لاحقاً
     actions: [
-      { label: 'إعادة المحاولة', run: async () => { const jobs = unsaved.splice(0); closeAlert = null; for (const job of jobs) await job.retry(); } },
-      { label: 'تنزيل نسخة', run: () => { closeAlert = null; exportBackup(unsaved.map((x) => x.fn)); saveFailedAgain(error); } },
+      { label: tx('common.retry'), run: async () => { const jobs = unsaved.splice(0); closeAlert = null; for (const job of jobs) await job.retry(); } },
+      { label: tx('save.download'), run: () => { closeAlert = null; exportBackup(unsaved.map((x) => x.fn)); saveFailedAgain(error); } },
     ],
   });
 }
@@ -209,14 +232,14 @@ app.run = async (fn, opts = {}) => {
   } catch (error) {
     app.render();
     if (error instanceof UserError) {
-      if (!(await opts.onUserError?.(error))) toast(error.message, { kind: 'error' });
+      if (!(await opts.onUserError?.(error))) toast(() => error.message, { kind: 'error' });
       return null;
     }
     if (error instanceof SaveError) {
       if (!(await opts.onSaveError?.(error))) saveFailed(error, fn, () => app.run(fn, opts));
       return null;
     }
-    toast('حدث خطأ غير متوقع ولم يُحفظ التغيير', { kind: 'error' });
+    toast(tx('error.unexpected'), { kind: 'error' });
     throw error;
   }
   await opts.onSuccess?.(result);
@@ -231,19 +254,18 @@ async function ensure(dates) {
 function readFailure(error, raw) {
   const blocked = error?.message === 'blocked';
   root.replaceChildren(h('main.fatal', { role: 'alert' },
-    icon('alert'), h('h1', 'تعذّرت قراءة بياناتك'),
-    h('p', blocked ? 'توجد نافذة أخرى تستخدم إصدارًا أقدم من مهامي. أغلقها ثم أعد المحاولة.'
-      : 'لم يتمكن المتصفح من فتح التخزين المحلي. قد يحدث هذا في وضع التصفح الخاص أو عند حظر بيانات الموقع. لم يُحذف أي شيء.'),
+    icon('alert'), h('h1', tr('fatal.title')),
+    h('p', tr(blocked ? 'fatal.blocked' : 'fatal.private')),
     h('div.field-row',
-      h('button.btn.primary', { type: 'button', onClick: () => location.reload() }, 'إعادة المحاولة'),
-      raw && h('button.btn', { type: 'button', onClick: () => downloadLegacy(raw) }, icon('download'), 'تنزيل القائمة السابقة'))));
+      h('button.btn.primary', { type: 'button', onClick: () => location.reload() }, tr('common.retry')),
+      raw && h('button.btn', { type: 'button', onClick: () => downloadLegacy(raw) }, icon('download'), tr('settings.oldDownload')))));
 }
 
 /* ---------- الوقت ---------- */
 
 async function systemNotify(title, body) {
   if (!app.prefs.systemNotifications || !('Notification' in window) || Notification.permission !== 'granted') return;
-  const options = { body, lang: 'ar', dir: 'rtl', icon: 'icon-192.png', tag: `${title}${body}` };
+  const options = { body, lang: language(), dir: direction(), icon: 'icon-192.png', tag: `${title}${body}` };
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     if (reg) await reg.showNotification(title, options); else new Notification(title, options);
@@ -254,8 +276,8 @@ async function endFocus(complete) {
   await app.run((t) => finishFocus(t), {
     onSuccess: ({ value }) => {
       if (!value) return;
-      toast(complete ? `انتهت جلسة التركيز: ${brief(value.taskTitle)}` : 'حُفظ وقت التركيز', { actions: complete ? [{ label: 'عرض المهمة', run: () => cmd.showTask(value.taskId) }] : [] });
-      if (complete) systemNotify('انتهت جلسة التركيز', value.taskTitle);
+      toast(complete ? tx('focus.overTask', { title: brief(value.taskTitle) }) : tx('focus.saved'), { actions: complete ? [{ label: tx('focus.showTask'), run: () => cmd.showTask(value.taskId) }] : [] });
+      if (complete) systemNotify(tr('focus.over'), value.taskTitle);
     },
   });
 }
@@ -267,11 +289,14 @@ async function checkReminders(returning) {
       if (!due.length) return;
       const show = () => { ui.find = { ...NO_FILTERS, timing: ['overdue'] }; ui.findScope = 'all'; app.go('search'); };
       if (returning || due.length > 2) {
-        notice('missed', { text: due.length === 1 ? `حان موعد «${brief(due[0].title)}» أثناء غيابك` : `حان موعد ${count(due.length, 'task')} أثناء غيابك`, action: 'عرض', run: due.length === 1 ? () => cmd.showTask(due[0].id) : show });
+        notice('missed', {
+          text: due.length === 1 ? tx('remind.missedOne', { title: brief(due[0].title) }) : tx('remind.missedMany', { tasks: () => count(due.length, 'task') }),
+          action: tx('common.view'), run: due.length === 1 ? () => cmd.showTask(due[0].id) : show,
+        });
       } else {
-        for (const x of due) toast(`حان الموعد النهائي: ${brief(x.title)}`, { ms: 15000, actions: [{ label: 'عرض', run: () => cmd.showTask(x.id) }] });
+        for (const x of due) toast(tx('remind.due', { title: brief(x.title) }), { ms: 15000, actions: [{ label: tx('common.view'), run: () => cmd.showTask(x.id) }] });
       }
-      systemNotify('حان الموعد النهائي', due.length === 1 ? due[0].title : count(due.length, 'task'));
+      systemNotify(tr('remind.dueTitle'), due.length === 1 ? due[0].title : count(due.length, 'task'));
     },
   });
 }
@@ -297,7 +322,7 @@ async function welcomeBack() {
   const today = toKey();
   if (last === today) return;
   if (last && last < today && (dayTasks(app.state, last).length || movedAway(app.state, last).length)) {
-    notice('summary', { text: `ملخص ${cmd.nearDate(last)} جاهز`, action: 'عرض الملخص', run: () => cmd.summaryDialog(last) });
+    notice('summary', { text: tx('summary.ready', { day: () => cmd.nearDate(last) }), action: tx('summary.open'), run: () => cmd.summaryDialog(last) });
   }
   await app.run((t) => setPrefs(t, { lastActiveDay: today }));
 }
@@ -329,12 +354,13 @@ async function boot() {
   history.replaceState({ view: ui.view }, '');
   root.replaceChildren();
   root.removeAttribute('aria-busy');
+  if (language() !== 'ar') namePage(); // index.html مكتوب بالعربية أصلًا
+  applyLook(); // قاعدة البيانات هي المرجع إن اختلفت عنها نسخة boot.js
   draw = mount(root, () => [
     topbar(), notices(),
-    h('main', { id: 'main', 'data-key': 'main' }, VIEWS[ui.view][1]()),
+    h('main', { id: 'main', 'data-key': 'main' }, VIEWS[ui.view]()),
     focusBar(), bottomNav(),
   ]);
-  applyLook();
   settleStage();
 
   app.store.subscribe((info) => {

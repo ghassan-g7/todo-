@@ -1,14 +1,15 @@
 // أوامر المستخدم: تنفّذ العملية ثم تعرض نتيجتها وخيار التراجع. لا رسالة نجاح قبل نجاح الحفظ.
 import { addDays, toKey, weekOf } from '../core/dates.js';
+import { parts, tr, tx } from '../core/i18n.js';
 import { byRank } from '../core/rank.js';
-import { count, dayName, digits, duration, longDate, shortDate } from '../core/text.js';
-import { COLORS, isLive, NO_FILTERS, SORTS } from './exports.js';
+import { count, dayName, duration, longDate, num, shortDate } from '../core/text.js';
+import { COLORS, columnName, isLive, NO_FILTERS, SORTS } from './exports.js';
 import { board, columns, dayTasks, filterCount, isDone, matcher, pinsOn, stats, steps } from '../core/query.js';
 import * as T from '../app/tasks.js';
 import * as C from '../app/columns.js';
 import * as S from '../app/series.js';
 import { saveTemplate, setPrefs } from '../app/organize.js';
-import { activeSession, startFocus } from '../app/focus.js';
+import { activeSession, MAX_MINUTES, startFocus } from '../app/focus.js';
 import { app } from './ctx.js';
 import { h, icon, iconButton } from './dom.js';
 import { announce, ask, confirm, openDialog, openMenu, promptText, toast } from './overlay.js';
@@ -19,13 +20,19 @@ export const task = (id) => app.state.tasks.get(id);
 /** اسم اليوم وحده داخل الأسبوع الحالي، والتاريخ كاملاً خارجه حتى لا يلتبس. */
 export const nearDate = (date) => {
   const today = toKey();
-  if (date === today) return 'اليوم';
+  if (date === today) return tr('day.near');
   return weekOf(today).includes(date) ? dayName(date) : longDate(date);
 };
 
+// قيم مؤجلة لنصوص tx، فتُكتب باللغة المعروضة وقت الرسم
+const near = (date) => () => nearDate(date);
+const long = (date) => () => longDate(date);
+const tasksOf = (n) => () => count(n, 'task');
+const nameOf = (columnId) => () => columnName(app.state.columns.get(columnId));
+
 const undoAction = (op) => ({
-  label: 'تراجع',
-  run: async () => { if (await app.run((t) => t, { undo: op })) announce('تم التراجع'); },
+  label: tx('common.undo'),
+  run: async () => { if (await app.run((t) => t, { undo: op })) announce(tr('common.undone')); },
 });
 export const saved = (text, op, extra = [], key = null) => {
   toast(text, { key, actions: [...extra, ...(op ? [undoAction(op)] : [])] });
@@ -70,10 +77,10 @@ export async function quickAdd(fields, { onSuccess } = {}) {
   await app.run((t) => T.addTask(t, fields), {
     onSuccess: ({ value }) => {
       onSuccess?.(value);
-      announce(value.date ? `أُضيفت ${value.title} إلى ${nearDate(value.date)}` : `أُضيفت ${value.title} إلى الوارد`);
+      announce(value.date ? tr('new.addedDay', { title: value.title, day: near(value.date) }) : tr('new.addedInbox', { title: value.title }));
       document.querySelector(`[data-key="card-${CSS.escape(value.id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
       if (value.date === app.ui.date && app.ui.view === 'board' && !visible(value)) {
-        toast('أُضيفت المهمة لكن الفلتر الحالي يخفيها', { actions: [{ label: 'إظهارها', run: () => { clearFilters(); showTask(value.id); } }] });
+        toast(tx('new.hidden'), { actions: [{ label: tx('new.reveal'), run: () => { clearFilters(); showTask(value.id); } }] });
       }
     },
   });
@@ -104,28 +111,26 @@ export async function addFrom(input, where) {
 
 /** جدولة فكرة من الوارد: يوم ثم عمود. */
 export async function schedule(id) {
-  const date = await pickDate({ title: 'جدولة: اختر اليوم', value: app.ui.date });
+  const date = await pickDate({ title: tx('move.scheduleTitle'), value: app.ui.date });
   if (!date) return;
   const columnId = await ask({
-    title: 'اختر العمود', text: longDate(date),
-    options: columns(app.state).filter((c) => c.role !== 'done').map((c) => ({ label: c.name, value: c.id, primary: c.id === 'todo' })),
+    title: tx('move.chooseColumn'), text: long(date),
+    options: columns(app.state).filter((c) => c.role !== 'done').map((c) => ({ label: nameOf(c.id), value: c.id, primary: c.id === 'todo' })),
   });
   if (!columnId) return;
   await app.run((t) => T.placeTask(t, id, { date, columnId }), {
-    onSuccess: ({ op }) => saved(`جُدولت في ${nearDate(date)}`, op, [{ label: 'عرض', run: () => showTask(id) }]),
+    onSuccess: ({ op }) => saved(tx('move.scheduled', { day: near(date) }), op, [{ label: tx('common.view'), run: () => showTask(id) }]),
   });
 }
 
 /** تعديل سريع للعنوان من القائمة، دون فتح التفاصيل. */
 export async function rename(id) {
   const x = task(id);
-  const title = await promptText({ title: 'تعديل العنوان', label: 'عنوان المهمة', value: x.title, max: Math.max(200, x.title.length) });
-  if (title && title !== x.title) await app.run((t) => T.updateTask(t, id, { title }), { onSuccess: ({ op }) => op && saved('عُدّل العنوان', op) });
+  const title = await promptText({ title: tx('card.rename'), label: tx('task.name'), value: x.title, max: Math.max(200, x.title.length) });
+  if (title && title !== x.title) await app.run((t) => T.updateTask(t, id, { title }), { onSuccess: ({ op }) => op && saved(tx('card.renamed'), op) });
 }
 
 /* ---------- النقل ---------- */
-
-const lateWarning = (x) => (x.due && x.date && x.due.date < x.date ? ' تنبيه: موعدها النهائي يسبق يوم العمل الجديد.' : '');
 
 export async function moveTo(id, date) {
   const x = task(id);
@@ -133,9 +138,9 @@ export async function moveTo(id, date) {
   let reopen = false;
   if (x.date && isDone(app.state, x)) {
     const choice = await ask({
-      title: 'هذه المهمة منجزة',
-      text: `إنجازها محفوظ في سجلها. كيف تريد نقلها إلى ${nearDate(date)}؟`,
-      options: [{ label: 'نسخها كمهمة جديدة', value: 'copy' }, { label: 'إعادة فتحها ثم نقلها', value: 'reopen', primary: false }],
+      title: tx('move.doneTitle'),
+      text: tx('move.doneText', { day: near(date) }),
+      options: [{ label: tx('move.doneCopy'), value: 'copy' }, { label: tx('move.doneReopen'), value: 'reopen', primary: false }],
     });
     if (!choice) return;
     if (choice === 'copy') { await copyTo(id, date); return; }
@@ -144,14 +149,15 @@ export async function moveTo(id, date) {
   await app.run((t) => T.moveToDate(t, id, date, { reopen }), {
     onSuccess: ({ value, op }) => {
       if (!op) return;
-      saved(`نُقلت إلى ${nearDate(date)}.${lateWarning(value)}`, op, [{ label: 'عرض', run: () => showTask(id) }]);
+      const late = value.due && value.due.date < value.date;
+      saved(tx(late ? 'move.dayLate' : 'move.day', { day: near(date) }), op, [{ label: tx('common.view'), run: () => showTask(id) }]);
     },
   });
 }
 
 export async function chooseDate(id) {
   const x = task(id);
-  const date = await pickDate({ title: 'نقل إلى تاريخ', value: x.date });
+  const date = await pickDate({ title: tx('card.toDate'), value: x.date });
   if (date) await moveTo(id, date);
 }
 
@@ -160,8 +166,7 @@ export async function moveToColumn(id, columnId, anchors = {}) {
   await app.run((t) => T.placeTask(t, id, { columnId, ...anchors }), {
     onSuccess: ({ op }) => {
       if (!op) return;
-      const text = before.columnId === columnId ? 'تغيّر ترتيب المهمة' : `نُقلت إلى ${app.state.columns.get(columnId).name}`;
-      saved(text, op, [], 'stage');
+      saved(before.columnId === columnId ? tx('move.order') : tx('move.column', { column: nameOf(columnId) }), op, [], 'stage');
     },
   });
 }
@@ -169,27 +174,27 @@ export async function moveToColumn(id, columnId, anchors = {}) {
 export async function chooseColumn(id, anchor) {
   const x = task(id);
   await openMenu(anchor, columns(app.state).map((c) => ({
-    label: c.name, dot: c.color, checked: c.id === x.columnId, run: () => c.id !== x.columnId && moveToColumn(id, c.id),
-  })), { title: 'نقل إلى عمود' });
+    label: nameOf(c.id), dot: c.color, checked: c.id === x.columnId, run: () => c.id !== x.columnId && moveToColumn(id, c.id),
+  })), { title: tx('card.toColumn') });
 }
 
 export async function toggle(id) {
   await app.run((t) => T.toggleDone(t, id), {
-    onSuccess: ({ value }) => announce(isDone(app.state, value) ? `أُنجزت ${value.title}` : `أُعيد فتح ${value.title}`),
+    onSuccess: ({ value }) => announce(tr(isDone(app.state, value) ? 'card.completed' : 'card.reopened', { title: value.title })),
   });
 }
 
 export async function copyTo(id, target = null) {
   const x = task(id);
-  const date = target ?? await pickDate({ title: 'نسخ إلى تاريخ', value: x.date });
+  const date = target ?? await pickDate({ title: tx('card.copy'), value: x.date });
   if (!date) return;
   const series = x.seriesId && app.state.series.get(x.seriesId);
   const rule = series?.segments.filter((s) => s.from <= x.seriesDate).at(-1)?.rule;
   let repeat = false;
   if (rule) {
     const choice = await ask({
-      title: 'نسخ مهمة متكررة', text: 'هل تريد نسخ قاعدة التكرار أيضًا؟',
-      options: [{ label: 'المهمة فقط', value: 'one' }, { label: 'المهمة مع التكرار', value: 'rule', primary: false }],
+      title: tx('move.copyRepeatTitle'), text: tx('move.copyRepeatText'),
+      options: [{ label: tx('move.copyOne'), value: 'one' }, { label: tx('move.copyRule'), value: 'rule', primary: false }],
     });
     if (!choice) return;
     repeat = choice === 'rule';
@@ -198,20 +203,20 @@ export async function copyTo(id, target = null) {
     const copy = T.copyTask(t, id, date);
     if (repeat) S.startSeries(t, copy, { ...rule, end: rule.end && rule.end >= date ? rule.end : null });
     return copy;
-  }, { onSuccess: ({ value, op }) => saved(`نُسخت إلى ${nearDate(date)}`, op, [{ label: 'عرض', run: () => showTask(value.id) }]) });
+  }, { onSuccess: ({ value, op }) => saved(tx('move.copied', { day: near(date) }), op, [{ label: tx('common.view'), run: () => showTask(value.id) }]) });
 }
 
 const visibleLane = (x) => board(app.state, x.date, visible).find((c) => c.column.id === x.columnId)?.tasks.map((y) => y.id) ?? [];
 
 export async function nudge(id, step) {
   const x = task(id);
-  await app.run((t) => T.nudge(t, id, step, visibleLane(x)), { onSuccess: () => announce(step < 0 ? 'تحركت المهمة لأعلى' : 'تحركت المهمة لأسفل') });
+  await app.run((t) => T.nudge(t, id, step, visibleLane(x)), { onSuccess: () => announce(tr(step < 0 ? 'card.movedUp' : 'card.movedDown')) });
 }
 
 export const sortedMessage = (columnId) => {
   const column = app.state.columns.get(columnId);
-  toast(`عمود «${column.name}» مرتّب ${SORTS[column.sort]}. عُد إلى الترتيب اليدوي لتغيير ترتيب البطاقات.`, {
-    actions: [{ label: 'ترتيب يدوي', run: () => app.run((t) => C.styleColumn(t, columnId, { sort: 'manual' })) }],
+  toast(tx(column.sort === 'due' ? 'move.sortedDue' : 'move.sortedPriority', { column: nameOf(columnId) }), {
+    actions: [{ label: tx('sort.manual'), run: () => app.run((t) => C.styleColumn(t, columnId, { sort: 'manual' })) }],
   });
 };
 
@@ -219,7 +224,7 @@ export const sortedMessage = (columnId) => {
 
 export async function archive(ids) {
   await app.run((t) => T.archiveTasks(t, ids), {
-    onSuccess: ({ op }) => op && saved(ids.length === 1 ? 'أُرشفت المهمة' : `أُرشفت ${count(ids.length, 'task')}`, op),
+    onSuccess: ({ op }) => op && saved(ids.length === 1 ? tx('move.archived') : tx('move.archivedMany', { tasks: tasksOf(ids.length) }), op),
   });
 }
 
@@ -229,20 +234,20 @@ export async function trash(ids) {
     const series = x?.seriesId && app.state.series.get(x.seriesId);
     if (series?.segments.at(-1).rule && x.seriesDate >= series.segments.at(-1).from) {
       const scope = await ask({
-        title: 'حذف مهمة متكررة', text: 'النسخ السابقة لا تتأثر في الحالتين.',
-        options: [{ label: 'هذه المرة', value: 'one' }, { label: 'هذه وما بعدها', value: 'rest', danger: true }],
+        title: tx('move.trashRepeatTitle'), text: tx('move.trashRepeatText'),
+        options: [{ label: tx('move.onlyThis'), value: 'one' }, { label: tx('move.thisAndLater'), value: 'rest', danger: true }],
       });
       if (!scope) return;
       if (scope === 'rest') {
         await app.run((t) => S.stopSeriesFrom(t, t.get('tasks', x.id), { trashCurrent: true }), {
-          onSuccess: ({ op }) => saved('أُوقف التكرار ونُقلت المهمة إلى السلة', op),
+          onSuccess: ({ op }) => saved(tx('move.repeatStopped'), op),
         });
         return;
       }
     }
   }
   await app.run((t) => T.trashTasks(t, ids), {
-    onSuccess: ({ op }) => op && saved(ids.length === 1 ? 'نُقلت المهمة إلى سلة المحذوفات' : `نُقلت ${count(ids.length, 'task')} إلى سلة المحذوفات`, op),
+    onSuccess: ({ op }) => op && saved(ids.length === 1 ? tx('move.trashed') : tx('move.trashedMany', { tasks: tasksOf(ids.length) }), op),
   });
 }
 
@@ -252,15 +257,15 @@ export async function restore(ids) {
   if (missing.length) {
     const options = columns(app.state).filter((c) => c.role !== 'done');
     const columnId = await ask({
-      title: 'العمود الأصلي لم يعد موجودًا', text: 'اختر عمودًا بديلًا للاستعادة.',
-      options: options.map((c, i) => ({ label: c.name, value: c.id, primary: i === 0 })),
+      title: tx('move.lostColumnTitle'), text: tx('move.lostColumnText'),
+      options: options.map((c, i) => ({ label: nameOf(c.id), value: c.id, primary: i === 0 })),
     });
     if (!columnId) return;
     fallback = { columnId };
   }
   await app.run((t) => T.restoreTasks(t, ids, fallback), {
-    onSuccess: ({ op }) => saved(ids.length === 1 ? 'استُعيدت المهمة' : `استُعيدت ${count(ids.length, 'task')}`, op,
-      ids.length === 1 ? [{ label: 'عرض', run: () => showTask(ids[0]) }] : []),
+    onSuccess: ({ op }) => saved(ids.length === 1 ? tx('move.restored') : tx('move.restoredMany', { tasks: tasksOf(ids.length) }), op,
+      ids.length === 1 ? [{ label: tx('common.view'), run: () => showTask(ids[0]) }] : []),
   });
 }
 
@@ -270,49 +275,49 @@ export async function pin(id) {
   const x = task(id);
   await app.run((t) => T.pinTask(t, id), {
     onSuccess: async ({ value, op }) => {
-      if (value) { if (op) saved('ثُبّتت ضمن أهم ثلاث مهام', op); return; }
+      if (value) { if (op) saved(tx('pin.added'), op); return; }
       const replaced = await ask({
-        title: 'ثبّتّ ثلاث مهام بالفعل', text: 'اختر المهمة التي تحل هذه محلها.',
+        title: tx('pin.fullTitle'), text: tx('pin.fullText'),
         options: pinsOn(app.state, x.date).map((p) => ({ label: p.title, value: p.id, primary: false })),
       });
-      if (replaced) await app.run((t) => T.pinTask(t, id, replaced), { onSuccess: ({ op: o }) => saved('استُبدلت المهمة المثبّتة', o) });
+      if (replaced) await app.run((t) => T.pinTask(t, id, replaced), { onSuccess: ({ op: o }) => saved(tx('pin.replaced'), o) });
     },
   });
 }
-export const unpin = (id) => app.run((t) => T.unpinTask(t, id), { onSuccess: () => announce('أُلغي التثبيت') });
+export const unpin = (id) => app.run((t) => T.unpinTask(t, id), { onSuccess: () => announce(tr('pin.removed')) });
 
 export async function focusOn(id) {
-  if (activeSession(app.state)) { toast('هناك جلسة تركيز جارية. أنهها قبل بدء جلسة جديدة', { kind: 'error' }); return; }
+  if (activeSession(app.state)) { toast(tx('error.focusRunning'), { kind: 'error' }); return; }
   const x = task(id);
   let minutes = app.prefs.focusMinutes;
   const d = openDialog({
-    title: 'جلسة تركيز', className: 'ask',
+    title: tx('focus.title'), className: 'ask',
     render: (api) => [
-      h('p.dlg-text', x.title),
+      h('p.dlg-text', { dir: 'auto' }, x.title),
       h('div.chips', [15, 25, 45, 60].map((m) => h('button.chip', {
         type: 'button', 'aria-pressed': String(m === minutes), onClick: () => { minutes = m; api.refresh(); },
       }, duration(m)))),
-      h('div.stepper', { role: 'group', 'aria-label': 'مدة الجلسة' },
-        iconButton('plus', 'زيادة خمس دقائق', { onClick: () => { minutes = Math.min(600, minutes + 5); api.refresh(); } }),
+      h('div.stepper', { role: 'group', 'aria-label': tr('focus.length') },
+        iconButton('plus', tr('focus.more'), { onClick: () => { minutes = Math.min(MAX_MINUTES, minutes + 5); api.refresh(); } }),
         h('output', { 'aria-live': 'polite' }, duration(minutes)),
-        h('button.icon-btn', { type: 'button', 'aria-label': 'إنقاص خمس دقائق', onClick: () => { minutes = Math.max(5, minutes - 5); api.refresh(); } }, h('span.minus', { 'aria-hidden': 'true' }))),
+        h('button.icon-btn', { type: 'button', 'aria-label': tr('focus.less'), title: tr('focus.less'), onClick: () => { minutes = Math.max(5, minutes - 5); api.refresh(); } }, h('span.minus', { 'aria-hidden': 'true' }))),
     ],
     footer: (api) => [
-      h('button.btn.primary', { type: 'button', autofocus: true, onClick: () => api.close(true) }, icon('play'), 'ابدأ'),
-      h('button.btn', { type: 'button', onClick: () => api.close() }, 'إلغاء'),
+      h('button.btn.primary', { type: 'button', autofocus: true, onClick: () => api.close(true) }, icon('play'), tr('focus.start')),
+      h('button.btn', { type: 'button', onClick: () => api.close() }, tr('common.cancel')),
     ],
   });
   if (!(await d.closed)) return;
   await app.run((t) => {
     startFocus(t, t.get('tasks', id), minutes);
     if (minutes !== app.prefs.focusMinutes) setPrefs(t, { focusMinutes: minutes });
-  }, { onSuccess: () => announce('بدأت جلسة التركيز') });
+  }, { onSuccess: () => announce(tr('focus.started')) });
 }
 
 export async function makeTemplate(id) {
   const x = task(id);
-  const name = await promptText({ title: 'حفظ كقالب', label: 'اسم القالب', value: x.title, max: 200 });
-  if (name) await app.run((t) => saveTemplate(t, t.get('tasks', id), name), { onSuccess: ({ op }) => saved('حُفظ القالب. تجده عند إنشاء مهمة جديدة', op) });
+  const name = await promptText({ title: tx('card.template'), label: tx('template.name'), value: x.title, max: 200 });
+  if (name) await app.run((t) => saveTemplate(t, t.get('tasks', id), name), { onSuccess: ({ op }) => saved(tx('template.saved'), op) });
 }
 
 /* ---------- قائمة البطاقة ---------- */
@@ -325,34 +330,37 @@ export function cardActions(id, { anchor, edit }) {
   const sorted = app.state.columns.get(x.columnId)?.sort !== 'manual';
   const pinned = app.state.days.get(x.date)?.pins.includes(id);
   return [
-    edit && { label: 'فتح التفاصيل', icon: 'note', run: edit },
-    edit && { label: 'تعديل العنوان', icon: 'edit', run: () => rename(id) },
-    { label: 'نقل إلى عمود', icon: 'columns', run: () => chooseColumn(id, anchor()) },
-    { label: 'نقل إلى تاريخ', icon: 'calendar', run: () => chooseDate(id) },
-    { label: 'تحريك لأعلى', icon: 'up', disabled: sorted ? false : i <= 0, run: () => (sorted ? sortedMessage(x.columnId) : nudge(id, -1)) },
-    { label: 'تحريك لأسفل', icon: 'down', disabled: sorted ? false : i === lane.length - 1, run: () => (sorted ? sortedMessage(x.columnId) : nudge(id, 1)) },
+    edit && { label: tx('card.open'), icon: 'note', run: edit },
+    edit && { label: tx('card.rename'), icon: 'edit', run: () => rename(id) },
+    { label: tx('card.toColumn'), icon: 'columns', run: () => chooseColumn(id, anchor()) },
+    { label: tx('card.toDate'), icon: 'calendar', run: () => chooseDate(id) },
+    { label: tx('card.up'), icon: 'up', disabled: sorted ? false : i <= 0, run: () => (sorted ? sortedMessage(x.columnId) : nudge(id, -1)) },
+    { label: tx('card.down'), icon: 'down', disabled: sorted ? false : i === lane.length - 1, run: () => (sorted ? sortedMessage(x.columnId) : nudge(id, 1)) },
     'sep',
-    !done && { label: 'بدء جلسة تركيز', icon: 'timer', run: () => focusOn(id) },
-    !done && (pinned ? { label: 'إلغاء التثبيت', icon: 'pin', run: () => unpin(id) } : { label: 'تثبيت ضمن أهم ثلاث', icon: 'pin', run: () => pin(id) }),
-    { label: 'نسخ إلى تاريخ', icon: 'copy', run: () => copyTo(id) },
-    { label: 'حفظ كقالب', icon: 'template', run: () => makeTemplate(id) },
+    !done && { label: tx('card.focus'), icon: 'timer', run: () => focusOn(id) },
+    !done && (pinned ? { label: tx('card.unpin'), icon: 'pin', run: () => unpin(id) } : { label: tx('card.pin'), icon: 'pin', run: () => pin(id) }),
+    { label: tx('card.copy'), icon: 'copy', run: () => copyTo(id) },
+    { label: tx('card.template'), icon: 'template', run: () => makeTemplate(id) },
     'sep',
-    { label: 'أرشفة', icon: 'archive', run: () => archive([id]) },
-    { label: 'نقل إلى السلة', icon: 'trash', danger: true, run: () => trash([id]) },
+    { label: tx('card.archive'), icon: 'archive', run: () => archive([id]) },
+    { label: tx('card.trash'), icon: 'trash', danger: true, run: () => trash([id]) },
   ];
 }
 
 /* ---------- الأعمدة ---------- */
 
-const pickColor = (title, value) => {
-  let color = value;
-  return openDialog({
-    title, className: 'ask',
-    render: (d) => h('div.swatches', Object.entries(COLORS).map(([k, name]) => h('button.swatch', {
-      type: 'button', 'data-color': k, 'aria-label': name, title: name, 'aria-pressed': String(k === color), onClick: () => d.close(k),
-    }))),
-  }).closed;
-};
+/** دوائر ألوان. names: مجموعة أسمائها في القاموس. */
+export const swatches = (keys, chosen, onPick, { label = null, names = 'color' } = {}) =>
+  h('div.swatches', { role: label && 'group', 'aria-label': label }, keys.map((k) => {
+    const name = tr(`${names}.${k}`);
+    return h(`button.swatch${names === 'background' ? '.bg' : ''}`, {
+      type: 'button', [names === 'background' ? 'data-bg-sample' : 'data-color']: k, 'aria-label': name, title: name, 'aria-pressed': String(k === chosen), onClick: () => onPick(k),
+    });
+  }));
+
+const pickColor = (title, value) => openDialog({
+  title, className: 'ask', render: (d) => swatches(COLORS, value, (k) => d.close(k)),
+}).closed;
 
 export function columnMenu(columnId, anchor) {
   const { state, ui, run } = app;
@@ -360,64 +368,63 @@ export function columnMenu(columnId, anchor) {
   const all = columns(state);
   const i = all.findIndex((c) => c.id === columnId);
   const cards = board(state, ui.date, visible).find((c) => c.column.id === columnId).tasks;
-  const n = count(cards.length, 'task');
-  const day = nearDate(ui.date);
+  const tasks = tasksOf(cards.length);
+  const { date } = ui;
   const set = (fields) => run((t) => C.styleColumn(t, columnId, fields));
   return openMenu(anchor, [
-    { label: 'إعادة تسمية', icon: 'edit', run: async () => {
-      const name = await promptText({ title: 'إعادة تسمية العمود', label: 'اسم العمود', value: column.name });
+    { label: tx('lane.rename'), icon: 'edit', run: async () => {
+      const name = await promptText({ title: tx('lane.renameTitle'), label: tx('lane.name'), value: columnName(column) });
       if (name) await run((t) => C.renameColumn(t, columnId, name));
     } },
-    { label: 'تغيير اللون', dot: column.color, run: async () => { const color = await pickColor('لون العمود', column.color); if (color) await set({ color }); } },
-    { label: column.collapsed ? 'توسيع العمود' : 'طي العمود', icon: 'collapse', run: () => set({ collapsed: !column.collapsed }) },
-    { label: 'تقديم العمود', icon: 'right', disabled: i === 0, run: () => run((t) => C.shiftColumn(t, columnId, -1)) },
-    { label: 'تأخير العمود', icon: 'left', disabled: i === all.length - 1, run: () => run((t) => C.shiftColumn(t, columnId, 1)) },
-    { heading: 'ترتيب البطاقات' },
-    ...Object.entries(SORTS).map(([k, label]) => ({ label, checked: column.sort === k, run: () => set({ sort: k }) })),
-    { heading: `بطاقات ${day} الظاهرة` },
-    { label: `نقل ${n} إلى عمود آخر`, icon: 'forward', disabled: !cards.length, run: () => openMenu(anchor, all.filter((c) => c.id !== columnId).map((c) => ({
-      label: c.name, dot: c.color, run: async () => {
-        if (!(await confirm('نقل البطاقات', `ستُنقل ${n} من «${column.name}» إلى «${c.name}» في ${longDate(ui.date)} فقط.`, `نقل ${n}`))) return;
-        await run((t) => cards.forEach((x) => T.placeTask(t, x.id, { columnId: c.id })), { onSuccess: ({ op }) => saved(`نُقلت ${n} إلى ${c.name}`, op) });
+    { label: tx('lane.color'), dot: column.color, run: async () => { const color = await pickColor(tx('lane.colorTitle'), column.color); if (color) await set({ color }); } },
+    { label: tx(column.collapsed ? 'lane.expand' : 'lane.collapse'), icon: 'collapse', run: () => set({ collapsed: !column.collapsed }) },
+    { label: tx('lane.earlier'), icon: 'prev', disabled: i === 0, run: () => run((t) => C.shiftColumn(t, columnId, -1)) },
+    { label: tx('lane.later'), icon: 'next', disabled: i === all.length - 1, run: () => run((t) => C.shiftColumn(t, columnId, 1)) },
+    { heading: tx('lane.sort') },
+    ...SORTS.map((k) => ({ label: tx(`sort.${k}`), checked: column.sort === k, run: () => set({ sort: k }) })),
+    { heading: tx('lane.cards', { day: near(date) }) },
+    { label: tx('lane.moveAll', { tasks }), icon: 'forward', disabled: !cards.length, run: () => openMenu(anchor, all.filter((c) => c.id !== columnId).map((c) => ({
+      label: nameOf(c.id), dot: c.color, run: async () => {
+        if (!(await confirm(tx('lane.moveTitle'), tx('lane.moveText', { tasks, from: nameOf(columnId), to: nameOf(c.id), date: long(date) }), tx('lane.moveGo', { tasks })))) return;
+        await run((t) => cards.forEach((x) => T.placeTask(t, x.id, { columnId: c.id })), { onSuccess: ({ op }) => saved(tx('lane.movedAll', { tasks, column: nameOf(c.id) }), op) });
       },
-    })), { title: 'نقل إلى عمود' }) },
-    { label: `أرشفة ${n}`, icon: 'archive', disabled: !cards.length, run: async () => {
-      if (await confirm('أرشفة البطاقات', `ستُؤرشف ${n} من «${column.name}» في ${longDate(ui.date)} فقط. يبقى سجل إنجازها محفوظًا.`, `أرشفة ${n}`)) await archive(cards.map((x) => x.id));
+    })), { title: tx('card.toColumn') }) },
+    { label: tx('lane.archiveAll', { tasks }), icon: 'archive', disabled: !cards.length, run: async () => {
+      if (await confirm(tx('lane.archiveTitle'), tx('lane.archiveText', { tasks, column: nameOf(columnId), date: long(date) }), tx('lane.archiveAll', { tasks }))) await archive(cards.map((x) => x.id));
     } },
     'sep',
-    { label: 'إضافة عمود بعده', icon: 'plus', run: async () => {
-      const name = await promptText({ title: 'عمود جديد', label: 'اسم العمود', action: 'إضافة' });
+    { label: tx('lane.addAfter'), icon: 'plus', run: async () => {
+      const name = await promptText({ title: tx('lane.newTitle'), label: tx('lane.name'), action: tx('common.add') });
       if (name) await run((t) => C.addColumn(t, { name, afterId: columnId }));
     } },
-    { label: 'نسخ بنية العمود فارغة', icon: 'copy', run: () => run((t) => C.duplicateColumn(t, columnId)) },
+    { label: tx('lane.copy'), icon: 'copy', run: () => run((t) => C.duplicateColumn(t, columnId)) },
     column.role === 'done'
-      ? { label: 'حذف العمود', icon: 'trash', disabled: true, hint: 'عمود الإنجاز محمي' }
-      : { label: 'حذف العمود', icon: 'trash', danger: true, run: () => removeColumn(columnId) },
-  ], { title: `خيارات عمود ${column.name}` });
+      ? { label: tx('lane.delete'), icon: 'trash', disabled: true, hint: tx('lane.protected') }
+      : { label: tx('lane.delete'), icon: 'trash', danger: true, run: () => removeColumn(columnId) },
+  ], { title: tx('lane.options', { column: nameOf(columnId) }) });
 }
 
 async function removeColumn(columnId) {
   const { state, run } = app;
-  const column = state.columns.get(columnId);
   const tasks = [...state.tasks.values()].filter((x) => x.columnId === columnId);
   const live = tasks.filter(isLive);
   const days = new Set(live.map((x) => x.date)).size;
   if (!tasks.length) {
-    if (await confirm('حذف العمود', `سيُحذف عمود «${column.name}» من كل الأيام. لا توجد فيه مهام.`, 'حذف العمود', true)) {
-      await run((t) => C.deleteColumn(t, columnId), { onSuccess: ({ op }) => saved('حُذف العمود', op) });
+    if (await confirm(tx('lane.delete'), tx('lane.deleteEmpty', { column: nameOf(columnId) }), tx('lane.delete'), true)) {
+      await run((t) => C.deleteColumn(t, columnId), { onSuccess: ({ op }) => saved(tx('lane.deleted'), op) });
     }
     return;
   }
   const destination = await ask({
-    title: `حذف عمود «${column.name}»`,
-    text: `يحتوي على ${count(live.length, 'task')} في ${count(days, 'day')}${tasks.length > live.length ? `، و${count(tasks.length - live.length, 'task')} في الأرشيف أو السلة` : ''}. إلى أي عمود تنتقل في كل الأيام؟`,
-    options: columns(state).filter((c) => c.id !== columnId && c.role !== 'done').map((c, i) => ({ label: c.name, value: c.id, primary: i === 0 })),
+    title: tx('lane.deleteTitle', { column: nameOf(columnId) }),
+    text: tx(tasks.length > live.length ? 'lane.deleteTextStored' : 'lane.deleteText', { tasks: tasksOf(live.length), days: () => count(days, 'day'), stored: tasksOf(tasks.length - live.length) }),
+    options: columns(state).filter((c) => c.id !== columnId && c.role !== 'done').map((c, i) => ({ label: nameOf(c.id), value: c.id, primary: i === 0 })),
   });
-  if (destination) await run((t) => C.deleteColumn(t, columnId, destination), { onSuccess: ({ op }) => saved(`حُذف العمود ونُقلت مهامه إلى ${app.state.columns.get(destination).name}`, op) });
+  if (destination) await run((t) => C.deleteColumn(t, columnId, destination), { onSuccess: ({ op }) => saved(tx('lane.deletedMoved', { column: nameOf(destination) }), op) });
 }
 
 export async function addColumn() {
-  const name = await promptText({ title: 'عمود جديد', label: 'اسم العمود', action: 'إضافة' });
+  const name = await promptText({ title: tx('lane.newTitle'), label: tx('lane.name'), action: tx('common.add') });
   if (name) await app.run((t) => C.addColumn(t, { name }));
 }
 
@@ -425,7 +432,7 @@ export async function addColumn() {
 
 const checkRow = (x, set, refresh) => h('label.check-row', { 'data-key': x.id },
   h('input', { type: 'checkbox', checked: set.has(x.id), onChange: (e) => { if (e.target.checked) set.add(x.id); else set.delete(x.id); refresh(); } }),
-  h('span', x.title), h('small', app.state.columns.get(x.columnId)?.name));
+  h('span', { dir: 'auto' }, x.title), h('small', h('bdi', columnName(app.state.columns.get(x.columnId)))));
 
 const openOn = (date) => dayTasks(app.state, date).filter((x) => !isDone(app.state, x))
   .sort((a, b) => (columns(app.state).findIndex((c) => c.id === a.columnId) - columns(app.state).findIndex((c) => c.id === b.columnId)) || byRank(a, b));
@@ -433,46 +440,47 @@ const openOn = (date) => dayTasks(app.state, date).filter((x) => !isDone(app.sta
 /** ترحيل يدوي بمعاينة. لا يحدث أي ترحيل تلقائي عند منتصف الليل. */
 export async function rolloverDialog(from) {
   const open = openOn(from);
-  if (!open.length) { toast(`لا توجد مهام غير منجزة في ${nearDate(from)}`); return; }
+  if (!open.length) { toast(tx('rollover.none', { day: near(from) })); return; }
   const chosen = new Set(open.map((x) => x.id));
   const today = toKey();
   let to = from < today ? today : addDays(from, 1);
   const d = openDialog({
-    title: 'ترحيل غير المنجز',
+    title: tx('day.rollover'),
     render: (api) => [
-      h('p.dlg-text', `${count(open.length, 'task')} غير منجزة في ${longDate(from)}. تبقى المهام المنجزة في يومها.`),
-      h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: 'ترحيل إلى', value: to }); if (k) { to = k; api.refresh(); } } },
-        icon('calendar'), h('span', 'إلى'), h('strong', longDate(to))),
+      h('p.dlg-text', tr('rollover.text', { tasks: tasksOf(open.length), date: long(from) })),
+      h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: tx('rollover.to'), value: to }); if (k) { to = k; api.refresh(); } } },
+        icon('calendar'), h('span', tr('rollover.toShort')), h('strong', longDate(to))),
       h('div.rows', open.map((x) => checkRow(x, chosen, () => api.refresh()))),
     ],
     footer: (api) => [
-      h('button.btn.primary', { type: 'button', disabled: !chosen.size || to === from, onClick: () => api.close(true) }, chosen.size ? `ترحيل ${count(chosen.size, 'task')} إلى ${nearDate(to)}` : 'اختر مهمة واحدة على الأقل'),
-      h('button.btn', { type: 'button', onClick: () => api.close() }, 'إلغاء'),
+      h('button.btn.primary', { type: 'button', disabled: !chosen.size || to === from, onClick: () => api.close(true) }, chosen.size ? tr('rollover.go', { tasks: tasksOf(chosen.size), day: near(to) }) : tr('rollover.pick')),
+      h('button.btn', { type: 'button', onClick: () => api.close() }, tr('common.cancel')),
     ],
   });
   if (!(await d.closed)) return;
   await app.run((t) => T.rollover(t, [...chosen], to), {
-    onSuccess: ({ value, op }) => op && saved(`رُحّلت ${count(value, 'task')} إلى ${nearDate(to)}`, op, [{ label: 'عرض', run: () => app.openDay(to) }]),
+    onSuccess: ({ value, op }) => op && saved(tx('rollover.done', { tasks: tasksOf(value), day: near(to) }), op, [{ label: tx('common.view'), run: () => app.openDay(to) }]),
   });
 }
 
 export function summaryDialog(date) {
   const line = (label, value, items) => h('section.sum', h('h3', label, h('span.sum-n', value)), items.length > 0 && h('ul', items.map((x) => h('li', x))));
+  const name = (text) => h('bdi', text);
   openDialog({
-    title: `ملخص ${longDate(date)}`,
+    title: tx('summary.title', { date: long(date) }),
     render: () => {
       const s = stats(app.state, date, date);
       const open = openOn(date);
       return [
-        line('أُنجز في هذا اليوم', digits(s.completed.length), s.completed.map((x) => x.title)),
-        line('متبقٍ', digits(open.length), open.map((x) => (x.checklist.length ? `${x.title} (${digits(steps(x)[0])} من ${digits(steps(x)[1])})` : x.title))),
-        line('مرحّل', digits(s.moved.length), s.moved.map((ev) => `${ev.snapshot.title} ← ${shortDate(ev.to.date)}`)),
-        line('وقت التركيز', duration(s.focusSeconds / 60), s.focus.map((f) => `${f.title}: ${duration(f.seconds / 60)}`)),
+        line(tr('summary.completed'), num(s.completed.length), s.completed.map((x) => name(x.title))),
+        line(tr('summary.remaining'), num(open.length), open.map((x) => (x.checklist.length ? parts('summary.remainingSteps', { title: name(x.title), done: num(steps(x)[0]), total: num(steps(x)[1]) }) : name(x.title)))),
+        line(tr('summary.moved'), num(s.moved.length), s.moved.map((ev) => parts('summary.movedRow', { title: name(ev.snapshot.title), date: shortDate(ev.to.date) }))),
+        line(tr('focus.time'), duration(s.focusSeconds / 60), s.focus.map((f) => parts('summary.focusRow', { title: name(f.title), time: duration(f.seconds / 60) }))),
       ];
     },
     footer: (d) => [
-      openOn(date).length > 0 && h('button.btn.primary', { type: 'button', onClick: () => { d.close(); rolloverDialog(date); } }, 'ترحيل غير المنجز'),
-      h('button.btn', { type: 'button', onClick: () => d.close() }, 'إغلاق'),
+      openOn(date).length > 0 && h('button.btn.primary', { type: 'button', onClick: () => { d.close(); rolloverDialog(date); } }, tr('day.rollover')),
+      h('button.btn', { type: 'button', onClick: () => d.close() }, tr('common.close')),
     ],
   });
 }
@@ -481,10 +489,10 @@ export function dayMenu(anchor) {
   const { ui, prefs, run } = app;
   const list = prefs.dayView === 'list';
   return openMenu(anchor, [
-    { label: list ? 'عرض اللوحة' : 'عرض القائمة', icon: list ? 'board' : 'list', run: () => run((t) => setPrefs(t, { dayView: list ? 'board' : 'list' })) },
-    { label: 'ترحيل غير المنجز', icon: 'forward', run: () => rolloverDialog(ui.date) },
-    { label: 'ملخص اليوم', icon: 'note', run: () => summaryDialog(ui.date) },
-    { label: 'إضافة عمود', icon: 'columns', run: addColumn },
-    filterCount(ui.filters) > 0 && { label: 'مسح الفلاتر', icon: 'close', run: clearFilters },
-  ], { title: `خيارات ${longDate(ui.date)}` });
+    { label: tx(list ? 'day.asBoard' : 'day.asList'), icon: list ? 'board' : 'list', run: () => run((t) => setPrefs(t, { dayView: list ? 'board' : 'list' })) },
+    { label: tx('day.rollover'), icon: 'forward', run: () => rolloverDialog(ui.date) },
+    { label: tx('nav.summary'), icon: 'note', run: () => summaryDialog(ui.date) },
+    { label: tx('day.addColumn'), icon: 'columns', run: addColumn },
+    filterCount(ui.filters) > 0 && { label: tx('filter.clear'), icon: 'close', run: clearFilters },
+  ], { title: tx('day.menuTitle', { date: long(ui.date) }) });
 }

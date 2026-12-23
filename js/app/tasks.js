@@ -2,10 +2,11 @@
 import { byRank, rankBetween } from '../core/rank.js';
 import { cleanTitle, emptyTask, isLive, PIN_LIMIT, TITLE_MAX, UserError } from '../core/schema.js';
 import { newId } from '../core/ids.js';
+import { num } from '../core/text.js';
 
 const must = (t, id) => {
   const task = t.get('tasks', id);
-  if (!task) throw new UserError('لم تعد هذه المهمة موجودة');
+  if (!task) throw new UserError('error.taskGone');
   return task;
 };
 
@@ -57,7 +58,7 @@ function dropPin(t, task, reason) {
 
 export function addTask(t, { title, date = null, columnId = null, atStart = false, ...fields }) {
   const text = cleanTitle(title);
-  if (text.length > TITLE_MAX) throw new UserError('العنوان أطول من ٢٠٠ حرف');
+  if (text.length > TITLE_MAX) throw new UserError('error.titleLong', { n: num(TITLE_MAX) });
   const target = date ? (t.get('columns', columnId) ?? todoColumn(t)) : null;
   const done = target?.role === 'done';
   const task = t.put('tasks', {
@@ -83,7 +84,7 @@ export function updateTask(t, id, fields) {
   if ('title' in next) {
     next.title = cleanTitle(next.title);
     // عنوان قديم أطول من الحد يبقى كما هو ما لم يُعدّل
-    if (next.title.length > TITLE_MAX && next.title !== task.title) throw new UserError('العنوان أطول من ٢٠٠ حرف');
+    if (next.title.length > TITLE_MAX && next.title !== task.title) throw new UserError('error.titleLong', { n: num(TITLE_MAX) });
   }
   return t.patch('tasks', id, next);
 }
@@ -133,7 +134,7 @@ export function placeTask(t, id, { date, columnId, beforeId, afterId, atStart } 
 
 export function toggleDone(t, id) {
   const task = must(t, id);
-  if (!task.date) throw new UserError('حدّد يومًا للفكرة قبل إنجازها');
+  if (!task.date) throw new UserError('error.ideaNeedsDay');
   if (t.get('columns', task.columnId)?.role !== 'done') {
     return placeTask(t, id, { columnId: doneColumn(t).id });
   }
@@ -147,7 +148,7 @@ export function moveToDate(t, id, date, { reopen = false } = {}) {
   if (task.date === date) return task;
   const column = t.get('columns', task.columnId);
   if (column?.role === 'done') {
-    if (!reopen) throw new UserError('افتح المهمة المنجزة من جديد أو انسخها لنقلها');
+    if (!reopen) throw new UserError('error.doneMove');
     const back = t.get('columns', task.prevColumnId);
     return placeTask(t, id, { date, columnId: back && back.role !== 'done' ? back.id : todoColumn(t).id });
   }
@@ -232,7 +233,7 @@ export function restoreTasks(t, ids, fallback = {}) {
 export function purgeTasks(t, ids) {
   for (const id of ids) {
     const task = must(t, id);
-    if (!task.deletedAt) throw new UserError('الحذف النهائي متاح من سلة المحذوفات فقط');
+    if (!task.deletedAt) throw new UserError('error.purge');
     const series = task.seriesId && t.get('series', task.seriesId);
     if (series && !series.skipped.includes(task.seriesDate)) {
       t.patch('series', series.id, { skipped: [...series.skipped, task.seriesDate] });
@@ -249,7 +250,7 @@ export function purgeTasks(t, ids) {
 
 export function pinTask(t, id, replaceId = null) {
   const task = must(t, id);
-  if (!task.date || t.get('columns', task.columnId)?.role === 'done') throw new UserError('التثبيت للمهام النشطة فقط');
+  if (!task.date || t.get('columns', task.columnId)?.role === 'done') throw new UserError('error.pinActive');
   const pins = (t.get('days', task.date)?.pins ?? []).filter((p) => p !== replaceId);
   if (pins.includes(id)) return true;
   if (pins.length >= PIN_LIMIT) return false;

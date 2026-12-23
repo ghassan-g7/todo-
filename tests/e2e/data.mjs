@@ -120,7 +120,7 @@ export default {
     await answer(page, 'ابدأ');
     await btn(page, 'إنهاء').click();
     await settings(page);
-    await topDialog(page).getByRole('button', { name: 'فاتحة' }).click();
+    await topDialog(page).getByRole('radio', { name: 'فاتحة' }).check();
     await topDialog(page).getByRole('group', { name: 'الخلفية' }).getByRole('button', { name: 'محيط' }).click();
     await saves(page);
     const file = await download(page, () => topDialog(page).getByRole('button', { name: 'تنزيل نسخة احتياطية' }).click());
