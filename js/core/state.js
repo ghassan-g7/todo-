@@ -187,6 +187,15 @@ export class Mutation {
   }
 }
 
+/** نسخ سلسلة أُلغي إنشاؤها: غير المعدّلة تُزال، والمعدّلة تصبح مهام مستقلة. */
+function dropOccurrences(t, seriesId) {
+  for (const task of t.all('tasks')) {
+    if (task.seriesId !== seriesId) continue;
+    if (task.id === occurrenceKey(seriesId, task.seriesDate) && task.rev === 1) t.delete('tasks', task.id);
+    else t.patch('tasks', task.id, { seriesId: null, seriesDate: null });
+  }
+}
+
 const GROUPS = [
   ['date', 'columnId', 'rank', 'prevColumnId', 'completedAt', 'completedOn', 'completionUnknown'],
 ];
@@ -210,6 +219,7 @@ export function revert(t, op) {
       if (!current) continue;
       if (store === 'tasks' && current.rev !== after.rev) t.patch('tasks', id, { deletedAt: t.iso });
       else t.delete(store, id);
+      if (store === 'series') dropOccurrences(t, id);
       continue;
     }
     if (!after) {

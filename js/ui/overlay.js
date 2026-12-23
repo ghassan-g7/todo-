@@ -1,0 +1,189 @@
+// الطبقات العائمة: الحوارات والقوائم والتنبيهات وإعلانات قارئ الشاشة.
+import { h, icon, iconButton, isNarrow, mount } from './dom.js';
+
+const stack = [];
+export const hasDialog = () => stack.length > 0;
+let onIdle = () => {};
+export const whenIdle = (fn) => { onIdle = fn; };
+
+const live = () => document.getElementById('live');
+export function announce(text) {
+  const el = live();
+  el.textContent = '';
+  setTimeout(() => { el.textContent = text; }, 30);
+}
+
+/** يعيد التركيز إلى العنصر نفسه، أو إلى بديله بالمفتاح إن أُعيد رسمه. */
+function focusBack(el, key) {
+  requestAnimationFrame(() => {
+    if (stack.length && !stack.at(-1).el.contains(el)) return;
+    const target = el?.isConnected ? el : key && document.querySelector(`[data-focus="${CSS.escape(key)}"]`);
+    if (target && target.offsetParent !== null) target.focus({ preventScroll: true });
+    else if (document.activeElement === document.body) document.querySelector('[data-focus="home"]')?.focus({ preventScroll: true });
+  });
+}
+
+/**
+ * حوار أصلي <dialog>: حصر التركيز و Esc من المتصفح.
+ * guard() تمنع الإغلاق العرضي عند وجود مسودة.
+ */
+export function openDialog({ title, render, footer, className = '', guard = null, label = title, modal = true, header = true }) {
+  const opener = document.activeElement;
+  const openerKey = opener?.getAttribute?.('data-focus');
+  let settle;
+  const closed = new Promise((resolve) => { settle = resolve; });
+  const api = { closed, value: undefined };
+
+  const body = h('div.dlg-body');
+  const foot = footer ? h('div.dlg-foot') : null;
+  const heading = h('h2.dlg-title', { id: `dlg-${stack.length}-${Date.now()}` }, title);
+  const el = h(`dialog.dlg${className ? `.${className}` : ''}`, header ? { 'aria-labelledby': heading.id } : { 'aria-label': label },
+    header && h('div.dlg-head', heading, iconButton('close', 'إغلاق', { onClick: () => api.dismiss() })),
+    body, foot);
+
+  api.el = el;
+  api.setTitle = (text) => { heading.textContent = text; };
+  api.close = (value) => {
+    if (!el.open) return;
+    api.value = value;
+    el.close();
+  };
+  api.dismiss = async () => {
+    if (guard && !(await guard())) return;
+    api.close(undefined);
+  };
+
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); api.dismiss(); }
+  });
+  el.addEventListener('cancel', (e) => { if (e.target === el) { e.preventDefault(); api.dismiss(); } });
+  let downOnBackdrop = false;
+  el.addEventListener('pointerdown', (e) => { downOnBackdrop = e.target === el; });
+  el.addEventListener('click', (e) => { if (e.target === el && downOnBackdrop) api.dismiss(); });
+  el.addEventListener('close', (e) => {
+    if (e.target !== el) return;
+    stack.splice(stack.indexOf(api), 1);
+    placeToasts();
+    el.remove();
+    focusBack(opener, openerKey);
+    settle(api.value);
+    if (!stack.length) onIdle();
+  });
+
+  document.body.append(el);
+  stack.push(api);
+  const drawBody = mount(body, () => render(api));
+  const drawFoot = foot ? mount(foot, () => footer(api)) : () => {};
+  api.refresh = () => { drawBody(); drawFoot(); };
+  if (modal) el.showModal(); else el.show();
+  placeToasts();
+  el.querySelector('[autofocus]')?.focus();
+  return api;
+}
+
+/** سؤال بخيارات. يعيد قيمة الخيار أو undefined عند الإلغاء. */
+export function ask({ title, text, options, cancel = 'إلغاء', details = null }) {
+  return openDialog({
+    title, className: 'ask',
+    render: () => [text && h('p.dlg-text', text), details],
+    footer: (d) => [
+      ...options.map((o, i) => h(`button.btn${o.danger ? '.danger' : o.primary ?? i === 0 ? '.primary' : ''}`, {
+        type: 'button', autofocus: i === 0 && !o.danger, onClick: () => d.close(o.value),
+      }, o.label)),
+      cancel && h('button.btn', { type: 'button', autofocus: options[0]?.danger, onClick: () => d.close(undefined) }, cancel),
+    ],
+  }).closed;
+}
+
+export const confirm = (title, text, label, danger = false) =>
+  ask({ title, text, options: [{ label, value: true, danger }] }).then(Boolean);
+
+/** حقل نص واحد. */
+export function promptText({ title, label, value = '', action = 'حفظ', max = 40 }) {
+  let text = value;
+  const submit = (d) => { if (text.trim()) d.close(text.trim()); };
+  return openDialog({
+    title, className: 'ask',
+    render: (d) => h('form', { onSubmit: (e) => { e.preventDefault(); submit(d); } },
+      h('label.field', h('span', label),
+        h('input', { type: 'text', value, maxlength: max, autofocus: true, autocomplete: 'off', onInput: (e) => { text = e.target.value; } }))),
+    footer: (d) => [
+      h('button.btn.primary', { type: 'button', onClick: () => submit(d) }, action),
+      h('button.btn', { type: 'button', onClick: () => d.close() }, 'إلغاء'),
+    ],
+  }).closed;
+}
+
+/**
+ * قائمة أوامر. العناصر: { label, icon, run, danger, disabled, checked, hint } أو 'sep' أو { heading }.
+ * point: موضع الفأرة عند النقر بالزر الأيمن.
+ */
+export async function openMenu(anchor, items, { title = 'الخيارات', point = null } = {}) {
+  const list = items.filter(Boolean);
+  const rect = anchor?.getBoundingClientRect();
+  const d = openDialog({
+    title, header: false, label: title, className: 'menu',
+    render: (api) => h('div.menu-list', { role: 'menu', 'aria-label': title, onKeydown: arrows },
+      isNarrow() && h('div.menu-title', title),
+      list.map((item) => {
+        if (item === 'sep') return h('div.menu-sep', { role: 'separator' });
+        if (item.heading) return h('div.menu-heading', { role: 'presentation' }, item.heading);
+        const kind = item.checked === undefined ? 'menuitem' : 'menuitemradio';
+        return h(`button.menu-item${item.danger ? '.danger' : ''}`, {
+          type: 'button', role: kind, disabled: item.disabled,
+          'aria-checked': item.checked === undefined ? null : String(item.checked),
+          onClick: () => api.close(item),
+        }, item.dot ? h('span.dot', { 'data-color': item.dot }) : icon(item.icon ?? (item.checked ? 'check' : 'right'), item.icon || item.checked ? '' : 'blank'),
+        h('span.menu-label', item.label), item.hint && h('span.menu-hint', item.hint));
+      })),
+  });
+  function arrows(e) {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+    e.preventDefault();
+    const all = [...d.el.querySelectorAll('.menu-item:not(:disabled)')];
+    const i = all.indexOf(document.activeElement);
+    const next = e.key === 'Home' ? 0 : e.key === 'End' ? all.length - 1
+      : (i + (e.key === 'ArrowDown' ? 1 : -1) + all.length) % all.length;
+    all[next]?.focus();
+  }
+  if (!isNarrow()) {
+    const box = d.el.getBoundingClientRect();
+    const x = point ? point.x - box.width : rect.left;
+    const y = point ? point.y : rect.bottom + 6;
+    const left = Math.max(8, Math.min(x, innerWidth - box.width - 8));
+    const top = y + box.height > innerHeight - 8 ? Math.max(8, (point ? point.y : rect.top - 6) - box.height) : y;
+    d.el.style.setProperty('left', `${left}px`);
+    d.el.style.setProperty('top', `${top}px`);
+  }
+  d.el.querySelector('.menu-item:not(:disabled)')?.focus({ preventScroll: true });
+  const chosen = await d.closed;
+  if (chosen?.run) await chosen.run();
+}
+
+/* ---------- التنبيهات ---------- */
+
+const host = () => document.getElementById('toasts');
+/** الحوار النمطي يعطّل ما خارجه، فتنتقل التنبيهات إلى داخله لتبقى أزرارها قابلة للنقر. */
+function placeToasts() {
+  const parent = stack.at(-1)?.el ?? document.body;
+  if (host().parentNode !== parent) parent.append(host());
+}
+
+export function toast(text, { actions = [], kind = 'info', ms = actions.length ? 8000 : 3500 } = {}) {
+  let timer;
+  let left = ms;
+  let since;
+  const close = () => { clearTimeout(timer); el.remove(); };
+  const start = () => { since = Date.now(); timer = setTimeout(close, left); };
+  const hold = () => { clearTimeout(timer); left = Math.max(1500, left - (Date.now() - since)); };
+  const el = h(`div.toast.${kind}`, {
+    role: kind === 'error' ? 'alert' : 'status', onPointerenter: hold, onPointerleave: start, onFocusin: hold, onFocusout: start,
+  },
+  h('span.toast-text', text),
+  actions.map((a) => h('button.toast-btn', { type: 'button', onClick: () => { close(); a.run(); } }, a.label)),
+  h('button.toast-x', { type: 'button', 'aria-label': 'إغلاق التنبيه', onClick: close }, icon('close')));
+  host().append(el);
+  while (host().children.length > 3) host().firstChild.remove();
+  start();
+  return close;
+}

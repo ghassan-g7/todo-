@@ -4,7 +4,7 @@
   "type": "module",
   "description": "اختبارات مهامي. ليست جزءاً من التطبيق المنشور.",
   "scripts": {
-    "unit": "node --test unit/",
+    "unit": "node --test \"unit/*.test.mjs\"",
     "e2e": "node e2e/run.mjs"
   },
   "devDependencies": {

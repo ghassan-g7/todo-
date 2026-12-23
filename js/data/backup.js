@@ -18,7 +18,23 @@ const toBase64 = (buffer) => {
 };
 const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)).buffer;
 
-export function buildBackup(dump, now = new Date()) {
+/** يزيل المراجع المعلّقة حتى تبقى كل نسخة نصدّرها قابلة للاستعادة. */
+function tidy(dump) {
+  const has = Object.fromEntries(['labels', 'projects', 'series', 'images'].map((s) => [s, new Set(dump[s].map((r) => r.id))]));
+  return {
+    ...dump,
+    tasks: dump.tasks.map((x) => ({
+      ...x,
+      labels: x.labels.filter((id) => has.labels.has(id)),
+      projectId: has.projects.has(x.projectId) ? x.projectId : null,
+      ...(x.seriesId && !has.series.has(x.seriesId) && { seriesId: null, seriesDate: null }),
+      cover: x.cover?.type === 'image' && !has.images.has(x.cover.imageId) ? null : x.cover,
+    })),
+  };
+}
+
+export function buildBackup(source, now = new Date()) {
+  const dump = tidy(source);
   return {
     app: 'mahami', format: BACKUP_FORMAT, version: APP_VERSION, exportedAt: now.toISOString(),
     data: {
