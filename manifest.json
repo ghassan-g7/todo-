@@ -1,15 +1,15 @@
 {
-  "name": "قائمة المهام",
-  "short_name": "المهام",
-  "description": "تطبيق بسيط لإدارة المهام اليومية",
+  "name": "مهامي",
+  "short_name": "مهامي",
+  "description": "لوحة لكل يوم لتنظيم مهامك الشخصية. تعمل دون اتصال، وبياناتك تبقى على جهازك.",
   "lang": "ar",
   "dir": "rtl",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#0d0d0d",
-  "theme_color": "#1a1a1a",
+  "orientation": "any",
+  "background_color": "#10121b",
+  "theme_color": "#10121b",
   "icons": [
     {
       "src": "icon-192.png",
@@ -29,5 +29,8 @@
       "type": "image/png",
       "purpose": "maskable"
     }
+  ],
+  "categories": [
+    "productivity"
   ]
 }
