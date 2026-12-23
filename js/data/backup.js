@@ -3,7 +3,7 @@ import { isKey, isTime } from '../core/dates.js';
 import { hash } from '../core/ids.js';
 import { isRank } from '../core/rank.js';
 import { LANGUAGES, tx } from '../core/i18n.js';
-import { ACCENTS, APP_VERSION, BACKGROUNDS, BACKUP_FORMAT, COLORS, DEFAULT_PREFS, emptyTask, PIN_LIMIT, PRIORITIES, safeUrl, SORTS, STORES, THEMES, UserError } from '../core/schema.js';
+import { ACCENTS, APP_VERSION, BACKGROUNDS, BACKUP_FORMAT, COLORS, DEFAULT_PREFS, emptyTask, isLive, PIN_LIMIT, PRIORITIES, safeUrl, SORTS, STORES, THEMES, UserError } from '../core/schema.js';
 
 export const MAX_BACKUP_MB = 300;
 
@@ -190,8 +190,16 @@ export function planMerge(state, data) {
   return plan;
 }
 
+/** معرّف ثابت لما يخص نسخة مضافة: الملف نفسه يعطي المعرّفات نفسها، فلا يتكرر شيء عند استيراده مرتين. */
+const copyId = (id, print) => `${id.length > 150 ? `${id.slice(0, 120)}.${hash(id)}` : id}~${print}`;
+
+const coversIn = (t) => new Set([
+  ...t.all('tasks'), ...t.all('templates').map((x) => x.fields), ...t.all('series').flatMap((s) => s.segments.map((g) => g.fields)),
+].map((x) => x?.cover?.imageId).filter(Boolean));
+
 /**
  * policy للمهام المختلفة: mine يبقي الحالية، theirs يأخذ نسخة الملف، both يحتفظ بالاثنتين.
+ * السجل والجلسات والتثبيت تتبع قرار مهمتها: لا تُستورد مع mine، وتذهب إلى النسخة الجديدة مع both.
  * الأعمدة والتسميات والتفضيلات الحالية لا تتغير أبداً أثناء الدمج.
  */
 export function mergeBackup(t, data, policy, known) {
@@ -208,32 +216,64 @@ export function mergeBackup(t, data, policy, known) {
   for (const store of ['labels', 'projects', 'templates', 'series']) {
     for (const rec of data[store]) if (!t.get(store, rec.id)) t.put(store, rec);
   }
-  for (const image of data.images) if (!known.images.has(image.id)) t.putRaw('images', image);
 
   const counts = { added: 0, replaced: 0, kept: 0, copies: 0 };
+  // مهمة الملف ← المهمة التي تأخذ سجلاتها هنا، أو null إن لم تُؤخذ نسخة الملف. print للنسخ المضافة وحدها
+  const owners = new Map();
+  const replaced = new Set();
   for (const rec of data.tasks) {
     const task = { ...rec, columnId: mapped(rec.columnId), prevColumnId: mapped(rec.prevColumnId) };
     const mine = t.get('tasks', rec.id);
+    let owner = { id: rec.id };
     if (!mine) {
       // نسخة متكررة من السلسلة نفسها واليوم نفسه موجودة بمعرّف آخر
-      if (task.seriesId && t.occurrence(task.seriesId, task.seriesDate)) { counts.kept++; continue; }
-      t.put('tasks', task);
-      counts.added++;
+      if (task.seriesId && t.occurrence(task.seriesId, task.seriesDate)) { counts.kept++; owner = null; } else {
+        t.put('tasks', task);
+        counts.added++;
+      }
     } else if (fingerprint(mine) !== fingerprint(task)) {
-      if (policy === 'theirs') { t.put('tasks', task); counts.replaced++; } else if (policy === 'both') {
-        // معرّف مشتق من المحتوى، فلا تتكرر النسخة عند استيراد الملف نفسه مرتين
-        const id = `${rec.id.slice(0, 150)}~${fingerprint(rec)}`;
-        if (!t.get('tasks', id)) { t.put('tasks', { ...task, id, seriesId: null, seriesDate: null }); counts.copies++; }
-      } else counts.kept++;
+      if (policy === 'theirs') {
+        t.put('tasks', task);
+        replaced.add(rec.id);
+        counts.replaced++;
+      } else if (policy === 'both') {
+        const print = fingerprint(rec);
+        owner = { id: copyId(rec.id, print), print };
+        if (!t.get('tasks', owner.id)) { t.put('tasks', { ...task, id: owner.id, seriesId: null, seriesDate: null }); counts.copies++; }
+      } else { counts.kept++; owner = null; }
     }
+    owners.set(rec.id, owner);
   }
-  for (const ev of data.events) if (!known.events.has(ev.id) && t.get('tasks', ev.taskId)) t.putRaw('events', ev);
+
+  // للنسخة سجلها الكامل بمعرّفات خاصة بها، فأحداث ما قبل الافتراق تبقى للأصلية أيضًا
+  for (const ev of data.events) {
+    const owner = owners.get(ev.taskId);
+    if (!owner) continue;
+    const id = owner.print ? copyId(ev.id, owner.print) : ev.id;
+    if (!known.events.has(id)) t.putRaw('events', { ...ev, id, taskId: owner.id });
+  }
+
+  // الجلسة وقت حقيقي مضى مرة واحدة: معرّفها لا يتغير، والموجودة هنا لا تُنسخ حتى لا يُحسب وقتها مرتين
   const running = t.all('sessions').some((s) => s.status !== 'finished');
-  for (const s of data.sessions) if (!t.get('sessions', s.id) && !(running && s.status !== 'finished')) t.put('sessions', s);
-  for (const day of data.days) {
-    const pins = [...new Set([...(t.get('days', day.id)?.pins ?? []), ...day.pins])]
-      .filter((id) => t.get('tasks', id)?.date === day.id).slice(0, PIN_LIMIT);
-    if (pins.length) t.put('days', { id: day.id, pins });
+  for (const s of data.sessions) {
+    const owner = owners.has(s.taskId) ? owners.get(s.taskId) : { id: s.taskId }; // مهمتها حُذفت نهائيًا: يبقى وقتها
+    if (owner && !t.get('sessions', s.id) && !(running && s.status !== 'finished')) t.put('sessions', { ...s, taskId: owner.id });
   }
+
+  const pinnable = (id, date) => { const x = t.get('tasks', id); return !!x && isLive(x) && x.date === date && x.columnId !== doneId; };
+  // مهمة أخذت نسخة الملف فتغيّر يومها أو أُنجزت: تثبيتها السابق لا يبقى شاغلًا مكانًا
+  if (replaced.size) for (const day of t.all('days')) t.patch('days', day.id, { pins: day.pins.filter((id) => !replaced.has(id) || pinnable(id, day.id)) });
+  for (const day of data.days) {
+    const mine = t.get('days', day.id);
+    const pins = [...(mine?.pins ?? [])]; // تثبيتاتي أولًا، والقادم يأخذ المكان المتاح
+    for (const id of day.pins.map((x) => owners.get(x)?.id)) {
+      if (id && pins.length < PIN_LIMIT && !pins.includes(id) && pinnable(id, day.id)) pins.push(id);
+    }
+    if (pins.length > (mine?.pins.length ?? 0)) t.put('days', { ...mine, id: day.id, pins });
+  }
+
+  // صورة لا تستخدمها أي مهمة أو قالب بعد القرار لا تُحفظ، فلا يوجد ما يحذفها لاحقًا
+  const covers = coversIn(t);
+  for (const image of data.images) if (covers.has(image.id) && !known.images.has(image.id)) t.putRaw('images', image);
   return counts;
 }

@@ -165,11 +165,12 @@ test('الدمج لا يكرر ولا يستبدل بصمت', () => {
   m.run((t) => B.mergeBackup(t, data, 'both', known()));
   m.run((t) => B.mergeBackup(t, data, 'both', known()));
   assert.equal(m.state.tasks.size, 2);
+  assert.equal(m.events.size, data.events.length * 2, 'للنسخة سجلها، وللأصلية سجلها');
   m.run((t) => B.mergeBackup(t, data, 'theirs', known()));
   assert.equal(m.task(id).title, 'أ "ب" <i>');
   const empty = memory();
   empty.run((t) => B.mergeBackup(t, data, 'mine', { images: new Set(), events: new Set() }));
   assert.equal(empty.state.tasks.size, 1);
-  assert.equal(empty.events.size, m.events.size);
+  assert.equal(empty.events.size, data.events.length);
   assert.equal(empty.images.size, 1);
 });

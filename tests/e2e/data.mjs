@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { answer, assert, at, board, btn, card, cardMenu, choose, DESIGN, disk, drag, eq, goDay, heading, inside, MON, pick, press, quickAdd, ready, reload, rev, saved, saves, seed, settle, titles, toastDo, toasts, topDialog, TUE, WED } from './lib.mjs';
+import { answer, assert, at, board, btn, card, cardMenu, choose, DESIGN, disk, drag, eq, goDay, heading, inside, MON, pick, prefer, press, quickAdd, ready, reload, rev, saved, saves, say, seed, settle, titles, toastDo, toasts, topDialog, TUE, WED } from './lib.mjs';
 
 const legacy = (list) => ({ fn: (raw) => { if (!localStorage.getItem('__seeded')) { localStorage.setItem('__seeded', '1'); localStorage.setItem('todoTasks', raw); } }, arg: typeof list === 'string' ? list : JSON.stringify(list) });
 const raw = (page) => page.evaluate(() => localStorage.getItem('todoTasks'));
@@ -204,6 +204,104 @@ export default {
     await answer(page, 'استيراد مهمتان');
     assert.ok((await titles(page, 'todo')).includes('بلا معرّف'));
   },
+
+  ...Object.fromEntries([
+    ['14ج الدمج مع إبقاء نسختي: المهمة وسجلها وجلساتها وتثبيتها كما هي', 'mine', 'ar'],
+    ['14د الدمج مع الاحتفاظ بالنسختين: لكل نسخة سجلها وجلساتها وتثبيتها', 'both', 'en'],
+    ['14هـ الدمج مع استخدام نسخة الملف: يُضاف سجلها ولا يضيع ما هنا', 'theirs', 'ar'],
+  ].map(([name, policy, lang]) => [name, async ({ open, context }) => {
+    const focus = async (page, title, minutes) => {
+      await cardMenu(page, title, 'بدء جلسة تركيز');
+      await answer(page, 'ابدأ');
+      await page.clock.fastForward(minutes * 60_000);
+      await btn(page, 'إنهاء').click();
+      await saves(page);
+    };
+    const save = async (page) => { await settings(page); const { text } = await download(page, () => topDialog(page).getByRole('button', { name: 'تنزيل نسخة احتياطية' }).click()); await page.keyboard.press('Escape'); await settle(page); return text; };
+    const load = async (page, text) => { await settings(page); await restore(page, text); await topDialog(page).getByRole('radio', { name: /استبدال كل بياناتي/ }).check(); await answer(page, 'استبدال البيانات'); await saves(page); await page.keyboard.press('Escape'); await settle(page); };
+    const all = async (page) => { const d = await content(page); return JSON.stringify(Object.keys(d).sort().map((k) => [k, byId(d[k])])); };
+    const of = (d, id) => ({ task: d.tasks.find((x) => x.id === id), events: byId(d.events.filter((e) => e.taskId === id && !e.undone)), sessions: byId(d.sessions.filter((s) => s.taskId === id)), pins: d.days.filter((x) => x.pins.includes(id)).map((x) => x.id) });
+
+    // جهازان من نسخة واحدة: هناك نُقلت وثُبّتت وركّز عليها، وهنا أُعيدت تسميتها وثُبّتت
+    const there = await open({ ctx: await context() });
+    await quickAdd(there, 'todo', 'مشتركة');
+    await focus(there, 'مشتركة', 10);
+    const start = await save(there);
+    await drag(there, card(there, 'مشتركة'), there.locator(`[data-drop-day="${WED}"]`));
+    await saves(there);
+    await goDay(there, WED);
+    await cardMenu(there, 'مشتركة', 'تثبيت ضمن أهم ثلاث');
+    await focus(there, 'مشتركة', 20);
+    const text = await save(there);
+    const id = JSON.parse(text).data.tasks[0].id;
+    const source = of(await disk(there), id);
+
+    const page = await open({ ctx: await context() });
+    await load(page, start);
+    await cardMenu(page, 'مشتركة', 'تعديل العنوان');
+    await page.keyboard.press('Control+A'); await page.keyboard.type('نسختي'); await page.keyboard.press('Enter');
+    await cardMenu(page, 'نسختي', 'تثبيت ضمن أهم ثلاث');
+    await saves(page);
+    await prefer(page, { language: lang });
+    const t = say(lang);
+    const before = of(await disk(page), id);
+    eq([before.events.map((e) => e.type).sort(), before.sessions.length, before.pins], [['create', 'pin'], 1, [TUE]]);
+    let merged = false;
+    const merge = async () => {
+      await page.locator('[data-focus="settings"]').first().click(); await settle(page);
+      await restore(page, text);
+      const choice = topDialog(page).locator('.option', { hasText: t(`backup.${policy}`) }).locator('input');
+      if (await choice.count()) await choice.check(); else eq([policy, merged], ['theirs', true], 'لا سؤال حين لا يبقى اختلاف');
+      merged = true;
+      await topDialog(page).getByRole('button', { name: t('backup.mergeGo'), exact: true }).click();
+      await saves(page);
+      const said = await toasts(page);
+      await page.keyboard.press('Escape'); await settle(page);
+      return said;
+    };
+    const said = await merge();
+    const data = await disk(page);
+    const mine = of(data, id);
+    const copy = data.tasks.find((x) => x.id !== id);
+    const types = (x) => x.events.map((e) => e.type).sort();
+    if (policy === 'mine') {
+      eq(mine, before);
+      eq(data.tasks.length, 1);
+      assert.match(said, /اكتمل الدمج: بقيت مهمة واحدة كما هي/);
+    } else if (policy === 'both') {
+      eq(mine, before, 'الأصلية كما هي');
+      const got = of(data, copy.id);
+      eq([got.task.title, got.task.date, types(got), got.pins], ['مشتركة', WED, types(source), [WED]]);
+      eq(got.sessions.map((s) => s.id), source.sessions.map((s) => s.id).filter((s) => !before.sessions.some((b) => b.id === s)), 'جلسة الملف وحدها، والمشتركة تبقى للأصلية');
+      assert.match(said, /Merge complete: 1 task added as copies/);
+    } else {
+      eq([mine.task.title, mine.task.date, mine.pins, data.tasks.length], ['مشتركة', WED, [WED], 1]);
+      eq([mine.events.map((e) => e.id), mine.sessions], [byId(new Map([...before.events, ...source.events].map((e) => [e.id, e])).values()).map((e) => e.id), source.sessions]);
+      assert.match(said, /حُدّثت مهمة واحدة/);
+    }
+    // تكرار الاستيراد لا يكتب شيئًا، ولا إعادة الفتح
+    const once = await all(page);
+    const at = await rev(page);
+    await merge(); await merge();
+    eq([await all(page), await rev(page)], [once, at], 'الاستيراد المتكرر');
+    await reload(page);
+    eq(await all(page), once);
+    // ما يراه المستخدم: التثبيت والوقت والسجل على المهمة الصحيحة
+    const look = async (day, title) => {
+      await goDay(page, day);
+      const pins = await page.locator('.pin-chip').allTextContents();
+      await card(page, title).locator('.card-title').click();
+      await topDialog(page).locator('.history summary').click();
+      await topDialog(page).locator('.history li').first().waitFor();
+      const log = await topDialog(page).locator('.history li').count();
+      await page.keyboard.press('Escape'); await settle(page);
+      return [pins, log];
+    };
+    if (policy !== 'theirs') eq(await look(TUE, 'نسختي'), [['نسختي'], before.events.length]);
+    if (policy === 'both') eq(await look(WED, 'مشتركة'), [['مشتركة'], source.events.length]);
+    if (policy === 'theirs') eq(await look(WED, 'مشتركة'), [['مشتركة'], mine.events.length]);
+    if (policy === 'mine') { await goDay(page, WED); eq(await page.locator('.pin-chip').count(), 0); }
+  }])),
 
   '15 امتلاء التخزين: لا رسالة نجاح كاذبة ولا ضياع': async ({ open }) => {
     const page = await open();

@@ -1,9 +1,9 @@
 // عامل الخدمة: نسخة كاملة من ملفات التطبيق لكل إصدار.
 // القائمة والبصمات أدناه يولّدها tools/precache.mjs؛ لا تعدّلها يدوياً.
 /* precache:start */
-const VERSION = '88e971448569';
+const VERSION = '7f9552a86b9f';
 const ASSETS = {
-  "css/app.css": "sha256-JX0Pji79L7LwVWoJYJ4m/h/dvuqXPAEahWCGevc6u6Q=",
+  "css/app.css": "sha256-qHDSx6IMw65QIRXNuasC2SogDvM6uSYhsNBzvrFzLgU=",
   "fonts/readex-pro-arabic.woff2": "sha256-tYFbccSOUTteZesoHdU+XWpVbW2sURpdLNANYohQ1cQ=",
   "fonts/readex-pro-latin.woff2": "sha256-cHTuuYeiU0kGntXHhOIEkEuSj0yHjpw8iNY2wBCBrlI=",
   "icon-180.png": "sha256-XfMH/zQbCbwGP5sxDSPFsxwxMIB6BnwFTa+HK9d1uAE=",
@@ -25,9 +25,9 @@ const ASSETS = {
   "js/core/rank.js": "sha256-OCXiWcTYEQqPeq4NbLkFYwXjh07OA8NciWLIpqoY4uE=",
   "js/core/recurrence.js": "sha256-kzmMAUXa9yUEBisoD6FB0OEHLx3W8GbOaTD55i0PmBs=",
   "js/core/schema.js": "sha256-b5vpLLPOrS19UpVy6kje0uuFx6kcEGL9BEojZmO/Myo=",
-  "js/core/state.js": "sha256-jkpuUDNtc8ZsFSysmpKSV0QjnlCYDUzzU2y5KbsEDT0=",
+  "js/core/state.js": "sha256-5F+r3cHymn/ENy2OYn6y/R8dfjOn5ib23SNWHMrAM7I=",
   "js/core/text.js": "sha256-7+nzbqvAnPLJudTmJ3g6L3oCXwPfA7EtUzOvuz+U4s8=",
-  "js/data/backup.js": "sha256-JhFn2gkjDVlqsNiooSd22GK0PISaH9H43q70kgX1cBA=",
+  "js/data/backup.js": "sha256-immUMKd6yMr64L44LesGiKqhYq3ZEFuF/hoFzycO74s=",
   "js/data/images.js": "sha256-p5zl7BkehH7hK9+senhMsp0yBASY4ksNro1KPv33cdk=",
   "js/data/legacy.js": "sha256-jEHjBa2XuMPKfq2vxwFf6EEp1PTRzSWUOM3CwYYOF84=",
   "js/data/store.js": "sha256-garBvgM9e9qfLsI8Z27Dh5OgV9/7Q+UnBrdvHVht9Og=",
@@ -44,7 +44,7 @@ const ASSETS = {
   "js/ui/overlay.js": "sha256-MBNvwiPPtMR36804rNAJkmTJYeIVS4IdgC7ZX7HoBj8=",
   "js/ui/pwa.js": "sha256-sIWXNlbCXoIGZYrZfAd6vCCcVqD/isswxyyiG+Rim/M=",
   "js/ui/settings.js": "sha256-j908+VKu4potBdoKqeZo77vw94j05RTConqEI7eZnEk=",
-  "js/ui/transfer.js": "sha256-aReD44SYsj0QYn8lC6MG2UYd62woMnXPAFR80fwlWBQ=",
+  "js/ui/transfer.js": "sha256-OtOs9+uP5P6x/96IraYxvGctNn7qWswlWiMggn92poo=",
   "js/ui/views/calendar.js": "sha256-zJex+3RRmRaKLaAkti4Lcye+Fj47fEoqw1wnYD1+ogI=",
   "js/ui/views/card.js": "sha256-XU91fMvi8vfCj3zJpl0RmqWrWx+cEN2yYXlSJXSghaY=",
   "js/ui/views/day.js": "sha256-seEOZShwpECZjBz8wtvli/83VGHbb50oNPg4t1RAC7g=",

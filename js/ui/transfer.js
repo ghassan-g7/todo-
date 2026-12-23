@@ -125,8 +125,8 @@ export async function importFile(file) {
   await app.run((t) => mergeBackup(t, data, policy, known), {
     onSuccess: ({ value: c, op }) => {
       const line = (key, n) => n > 0 && tr(`backup.merged${key}`, { tasks: count(n, 'task') });
-      const changes = () => listText([tr('backup.mergedAdded', { tasks: count(c.added, 'task') }), line('Updated', c.replaced), line('Copies', c.copies), line('Kept', c.kept)]);
-      if (op) saved(tx('backup.merged', { parts: changes }), op); else toast(tx('backup.identical'));
+      const changes = () => listText([line('Added', c.added), line('Updated', c.replaced), line('Copies', c.copies), line('Kept', c.kept)]) || tr('backup.mergedAdded', { tasks: count(0, 'task') });
+      if (op) saved(tx('backup.merged', { parts: changes }), op); else toast(c.kept ? tx('backup.merged', { parts: changes }) : tx('backup.identical'));
     },
   });
 }

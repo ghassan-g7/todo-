@@ -207,11 +207,12 @@ const GROUPS = [
 /**
  * عكس عملية واحدة فقط: كل حقل غيّرته العملية يعود إلى قيمته السابقة
  * ما لم يكن المستخدم قد غيّره بعدها. الإضافات اللاحقة لا تُمس.
+ * أحداث العملية نفسها تبقى معلّمة، والأحداث التي استوردتها من ملف تُزال، فيمكن استيرادها من جديد.
  */
 export function revert(t, op) {
   for (const { store, id, before, after } of op.changes) {
     if (store === 'events') {
-      if (after && !before) t.putRaw('events', { ...after, undone: true }, after);
+      if (after && !before) { if (after.opId === op.id) t.putRaw('events', { ...after, undone: true }, after); else t.delete('events', id, after); }
       continue;
     }
     if (store === 'images') {

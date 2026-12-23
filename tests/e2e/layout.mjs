@@ -22,8 +22,12 @@ const swap = async (page, label, menu) => {
   if (await btn(page, label).isVisible()) await press(page, label);
   else { await press(page, menu); await choose(page, label); }
 };
-/** يغلق التنبيهات كما يفعل المستخدم. */
-export const hush = async (page) => { while (await page.locator('.toast-x').count()) { await page.locator('.toast-x').first().click(); await settle(page); } };
+/** يغلق التنبيهات كما يفعل المستخدم. قد ينتهي وقت التنبيه وحده قبل النقرة، فلا تفشل إلا إن بقي ظاهرًا. */
+export const hush = async (page) => {
+  const close = page.locator('.toast-x');
+  for (let i = 0; i < 8 && await close.count(); i++) { await close.first().click({ timeout: 2000 }).catch(() => {}); await settle(page); }
+  eq(await close.count(), 0, 'التنبيهات أُغلقت');
+};
 
 /** كل شاشة وحوار، بالترتيب. كل مشهد يبدأ بلا حوارات. t: نصوص اللغة المعروضة، و task و long و find من بيانات المشهد. */
 export const scenes = (page, t, { task = 'تصميم الواجهة', long = LONG, find = 'مراجعة' } = {}) => ({
@@ -181,7 +185,8 @@ async function hovers({ open: start }) {
   const found = [];
   const all = scenes(page, say('ar'));
   all.menu = async () => { await card(page, 'تصميم الواجهة').locator('.grip').click(); await settle(page); };
-  for (const name of ['board', 'menu', 'list', 'details', 'details-end', 'new', 'picker', 'filter', 'rollover', 'settings', 'calendar', 'week', 'search', 'inbox', 'stats']) {
+  all.toast = async () => { await all.board(); await cardMenu(page, 'تصميم الواجهة', 'أرشفة'); await page.locator('.toast-btn').first().waitFor(); };
+  for (const name of ['board', 'menu', 'list', 'details', 'details-end', 'new', 'picker', 'filter', 'rollover', 'settings', 'calendar', 'week', 'search', 'inbox', 'stats', 'toast']) {
     await closeAll(page);
     if (name === 'details') { await press(page, 'عرض اللوحة'); await card(page, LONG).locator('.card-title').click(); await settle(page); } else await all[name]();
     const { root } = await cdp.send('DOM.getDocument', { depth: 0 });

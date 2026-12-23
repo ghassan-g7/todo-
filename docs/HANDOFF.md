@@ -42,6 +42,25 @@ To change or add text, edit both dictionaries and use `tr('key', { value })`, or
 
 To add a language, add its dictionary and list it in `js/core/i18n.js`, `js/boot.js` and the cards in `js/ui/settings.js`. Dates and numbers come from the browser's `Intl`.
 
+## Merging a backup
+
+When a task differs between the file and the device, the user picks one policy for all such tasks. Everything attached to a task follows that choice (`mergeBackup` in `js/data/backup.js`):
+
+| | Keep mine | Keep both | Use the file's version |
+|---|---|---|---|
+| Your task | Unchanged | Unchanged | Replaced |
+| The file's version | Not imported | Added as a separate task, outside any repeating series | Takes the place of yours |
+| History | Yours only | Yours is untouched. The copy gets the file's full history | Both histories, each event once |
+| Focus sessions | Yours only | Sessions found only in the file go to the copy | Both, each session once |
+| Pins | Yours only | The file's pin goes to the copy | Added on the task's day. A pin on a day the task has left, or on a finished task, is removed |
+
+- **New and identical tasks** bring their history, sessions and pins under every policy.
+- **Repeated imports** write nothing. A copy's ID, and the IDs of its events, are derived from the file's content.
+- **Focus time** is never counted twice. A session already on the device stays with the task it belongs to, so a copy doesn't repeat it.
+- **Pins** keep the limit of three a day. Yours stay first, and the file's take the free places.
+- **Undo** removes everything the merge added, so the same file can be imported again in full.
+- **Images** are stored only if a task or template uses them after the merge.
+
 ## Run and test
 
 Any static server works for the app, for example `python -m http.server`.
@@ -57,7 +76,7 @@ After changing any app file, run `node tools/precache.mjs`. The offline tests fa
 
 ## Acceptance tests (PRD section 12)
 
-Run on 23 December 2026, Windows 11, on a local static server with isolated test data. Desktop Edge 159.0.4402.78 and Chrome 159.0.8154.110 ran everything. **Mobile was emulated, not a physical phone.** Unit tests: 48 of 48.
+Run on 23 December 2026, Windows 11, on a local static server with isolated test data. Desktop Edge 159.0.4402.78 and Chrome 159.0.8154.110 ran everything. **Mobile was emulated, not a physical phone.** Unit tests: 65 of 65, including 17 for merging in `tests/unit/merge.test.mjs`.
 
 | ID | Edge | Chrome | Evidence |
 |---|---|---|---|
@@ -74,13 +93,27 @@ Run on 23 December 2026, Windows 11, on a local static server with isolated test
 | 11 | Pass | Pass | Calendar, label, project, overdue, distinct empty states |
 | 12 | Pass | Pass | The 31st across February, one moved occurrence, no duplicates |
 | 13 | Pass | Pass | Missing ID, identical titles, opened twice, deferred import, damaged list |
-| 14 | Pass | Pass | Restore in a separate browser profile, damaged files rejected, merge conflicts shown |
+| 14 | Pass | Pass | Restore in a separate browser profile, damaged files rejected, merge conflicts shown. 14ج, 14د and 14هـ: history, focus sessions and pins under each merge policy, repeated imports, reload |
 | 15 | Pass | Pass | Real quota refusal by the browser, simulated write failures, two-tab conflict, unreadable storage |
 | 16 | Pass | Pass | Server shut down and network off: reopen and all operations; zero requests |
 | 17 | Pass | Pass | Failed update and 404, then a healthy release; upgrade from the published version and rollback |
 | 18 | Pass | Pass | Three pins, timer across reload, summary |
 | 19 | Pass | Pass | Collapse, rename, archive, restore, permanent delete |
 | 20 | Pass | Pass | 23 screens and dialogs in both languages and both themes at 11 sizes, from 360 px to 2560 px, including 200% zoom and 20 and 32 px browser fonts: overflow, clipping, covered controls, contrast, names in the right language, 44 px touch targets |
+
+### Fixed after an independent review
+
+| Problem in a merge with conflicting tasks | Now |
+|---|---|
+| **Keep both** attached the file's history and focus sessions to the original task, and lost or misplaced its pins | They belong to the copy |
+| **Keep mine** still added the file's history, focus sessions and pins to your task | Nothing about your task changes |
+| **Use the file's version** left the task pinned on its previous day, using one of the three places | The old pin is removed |
+| Undoing a merge and importing the same file again brought tasks back without their history | The history returns |
+| **Keep mine** stored cover images that nothing used, and could report that the file matched your data | Unused images are skipped, and the message says how many tasks were kept |
+
+The tests were also run on the code before the fix. There, 12 of the 17 new unit tests, one older test made stricter, and all three new browser tests failed.
+
+The repeated regression run also found an older contrast flaw: in the light theme, the text of a notice's button dropped to 3.8 against its hover shade. The shade is lighter now, and the hover check always includes a notice.
 
 ### Language and appearance tests
 
