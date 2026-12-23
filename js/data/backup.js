@@ -1,0 +1,221 @@
+// النسخ الاحتياطي: تصدير كامل، وفحص صارم قبل أي كتابة، ودمج لا يستبدل بصمت.
+import { isKey, isTime } from '../core/dates.js';
+import { hash } from '../core/ids.js';
+import { isRank } from '../core/rank.js';
+import { ACCENTS, APP_VERSION, BACKGROUNDS, BACKUP_FORMAT, COLORS, DEFAULT_PREFS, emptyTask, PIN_LIMIT, PRIORITIES, safeUrl, SORTS, STORES } from '../core/schema.js';
+
+export const MAX_BACKUP_BYTES = 300 * 1024 * 1024;
+
+export class BackupError extends Error {
+  constructor(message) { super(message); this.name = 'BackupError'; }
+}
+
+const toBase64 = (buffer) => {
+  const bytes = new Uint8Array(buffer);
+  let text = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(text);
+};
+const fromBase64 = (text) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0)).buffer;
+
+export function buildBackup(dump, now = new Date()) {
+  return {
+    app: 'mahami', format: BACKUP_FORMAT, version: APP_VERSION, exportedAt: now.toISOString(),
+    data: {
+      ...dump,
+      meta: dump.meta.filter((m) => m.id !== 'rev'),
+      images: dump.images.map((i) => ({ id: i.id, type: i.type, base64: toBase64(i.bytes) })),
+    },
+  };
+}
+
+/* ---------- الفحص ---------- */
+
+const isObj = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+const isId = (v) => typeof v === 'string' && v.length > 0 && v.length <= 200;
+const isIso = (v) => typeof v === 'string' && !Number.isNaN(Date.parse(v));
+const orNull = (test) => (v) => v === null || v === undefined || test(v);
+const str = (max) => (v) => typeof v === 'string' && v.length <= max;
+const list = (test, max) => (v) => Array.isArray(v) && v.length <= max && v.every(test);
+const bool = (v) => typeof v === 'boolean';
+const color = (v) => v in COLORS;
+const isRule = (r) => isObj(r) && ['daily', 'weekly', 'monthly'].includes(r.freq) && orNull(isKey)(r.end)
+  && (r.freq !== 'weekly' || (list((d) => Number.isInteger(d) && d >= 0 && d <= 6, 7)(r.weekdays) && r.weekdays.length > 0))
+  && (r.freq !== 'monthly' || (Number.isInteger(r.monthDay) && r.monthDay >= 1 && r.monthDay <= 31));
+const isLink = (l) => isObj(l) && isId(l.id) && str(300)(l.label ?? '') && str(4000)(l.url) && safeUrl(l.url) === l.url;
+const isCover = (c) => isObj(c) && ((c.type === 'color' && color(c.color)) || (c.type === 'image' && isId(c.imageId)));
+const isStep = (s) => isObj(s) && isId(s.id) && str(2000)(s.text) && bool(s.done);
+const isDue = (d) => isObj(d) && isKey(d.date) && orNull(isTime)(d.time);
+const isPlace = (p) => isObj(p) && orNull(isKey)(p.date);
+const isPriority = (p) => p in PRIORITIES;
+const estimate = (v) => Number.isFinite(v) && v > 0 && v <= 100000;
+const isFields = (f) => isObj(f) && str(20000)(f.title) && str(200000)(f.description ?? '') && list(isId, 200)(f.labels ?? [])
+  && list(str(2000), 2000)(f.checklist ?? []) && list(isLink, 500)(f.links ?? []) && orNull(isCover)(f.cover)
+  && orNull(isPriority)(f.priority) && orNull(estimate)(f.estimate) && orNull(isId)(f.projectId)
+  && orNull((d) => isObj(d) && Number.isInteger(d.offset) && Math.abs(d.offset) < 40000 && orNull(isTime)(d.time))(f.due);
+const tag = { name: str(200), color };
+
+const SHAPES = {
+  tasks: {
+    title: (v) => str(20000)(v) && v.trim().length > 0, description: str(200000), date: orNull(isKey), columnId: orNull(isId),
+    rank: isRank, prevColumnId: orNull(isId), createdAt: isIso, updatedAt: isIso,
+    completedAt: orNull(isIso), completedOn: orNull(isKey), completionUnknown: bool,
+    due: orNull(isDue), reminder: bool, estimate: orNull(estimate), priority: orNull(isPriority),
+    labels: list(isId, 200), projectId: orNull(isId), checklist: list(isStep, 2000), links: list(isLink, 500), cover: orNull(isCover),
+    seriesId: orNull(isId), seriesDate: orNull(isKey), archivedAt: orNull(isIso), deletedAt: orNull(isIso), rev: Number.isInteger,
+  },
+  columns: {
+    name: str(200), role: (v) => ['later', 'todo', 'doing', 'done', 'custom'].includes(v), color, rank: isRank,
+    collapsed: bool, sort: (v) => v in SORTS,
+  },
+  labels: tag,
+  projects: tag,
+  series: {
+    skipped: list(isKey, 100000), through: orNull(isKey),
+    segments: (v) => Array.isArray(v) && v.length > 0 && v.every((s, i) => isObj(s) && isKey(s.from)
+      && (i === 0 || v[i - 1].from < s.from) && ((s.rule === null && s.fields === null) || (isRule(s.rule) && isFields(s.fields)))),
+  },
+  templates: { name: str(20000), fields: isFields },
+  days: { id: isKey, pins: list(isId, PIN_LIMIT) },
+  sessions: {
+    taskId: isId, taskTitle: str(20000), planned: (v) => Number.isFinite(v) && v > 0 && v <= 360000,
+    status: (v) => ['running', 'paused', 'finished'].includes(v),
+    segments: (v) => Array.isArray(v) && v.length > 0 && v.every((s) => Array.isArray(s) && isIso(s[0]) && orNull(isIso)(s[1])),
+  },
+  events: { taskId: isId, type: str(40), at: isIso, on: isKey, from: orNull(isPlace), to: orNull(isPlace), snapshot: isObj },
+  images: { type: (v) => /^image\/(webp|png|jpeg|gif|avif)$/.test(v), base64: (v) => typeof v === 'string' && /^[A-Za-z0-9+/]*={0,2}$/.test(v) },
+  meta: {},
+};
+
+const STORE_NAMES = {
+  tasks: 'المهام', columns: 'الأعمدة', labels: 'التسميات', projects: 'المشاريع', series: 'التكرار', templates: 'القوالب',
+  days: 'المهام المثبّتة', sessions: 'جلسات التركيز', events: 'السجل', images: 'الصور', meta: 'التفضيلات',
+};
+
+const pick = (value, options, fallback) => (options.includes(value) ? value : fallback);
+function cleanPrefs(p) {
+  return {
+    ...DEFAULT_PREFS,
+    theme: pick(p.theme, ['dark', 'light', 'system'], 'dark'),
+    background: pick(p.background, Object.keys(BACKGROUNDS), 'plain'),
+    accent: pick(p.accent, Object.keys(ACCENTS), 'mint'),
+    dayView: pick(p.dayView, ['board', 'list'], 'board'),
+    focusMinutes: Number.isInteger(p.focusMinutes) && p.focusMinutes >= 1 && p.focusMinutes <= 600 ? p.focusMinutes : 25,
+    lastActiveDay: isKey(p.lastActiveDay) ? p.lastActiveDay : null,
+  };
+}
+
+/** يعيد بيانات سليمة جاهزة للكتابة، أو يرمي BackupError برسالة محددة. */
+export function parseBackup(text) {
+  let file;
+  try { file = JSON.parse(text); } catch { throw new BackupError('الملف تالف أو غير مكتمل: ليس بصيغة JSON صحيحة.'); }
+  if (!isObj(file) || file.app !== 'mahami') throw new BackupError('هذا الملف ليس نسخة احتياطية من مهامي.');
+  if (!Number.isInteger(file.format) || file.format < 1) throw new BackupError('الملف تالف: رقم إصدار الصيغة مفقود.');
+  if (file.format > BACKUP_FORMAT) throw new BackupError('هذه النسخة أُنشئت بإصدار أحدث من التطبيق. حدّث مهامي ثم أعد المحاولة.');
+  if (!isObj(file.data)) throw new BackupError('الملف تالف: قسم البيانات مفقود.');
+
+  const data = {};
+  for (const store of STORES) {
+    const rows = file.data[store];
+    if (!Array.isArray(rows)) throw new BackupError(`الملف تالف: قسم «${STORE_NAMES[store]}» مفقود.`);
+    const seen = new Set();
+    data[store] = rows.map((row) => {
+      const rec = store === 'tasks' && isObj(row) ? { ...emptyTask(), ...row } : row;
+      const bad = !isObj(rec) || !isId(rec.id) || seen.has(rec.id) || Object.entries(SHAPES[store]).some(([k, test]) => !test(rec[k]));
+      if (bad) throw new BackupError(`الملف تالف: يوجد سجل غير صالح في قسم «${STORE_NAMES[store]}».`);
+      seen.add(rec.id);
+      return rec;
+    });
+  }
+
+  // العلاقات
+  const ids = Object.fromEntries(STORES.map((s) => [s, new Set(data[s].map((r) => r.id))]));
+  if (data.columns.filter((c) => c.role === 'done').length !== 1 || data.columns.length < 2) {
+    throw new BackupError('الملف تالف: يجب أن يحتوي على عمود إنجاز واحد بالضبط.');
+  }
+  const broken = (what) => new BackupError(`الملف تالف: ${what}.`);
+  for (const x of data.tasks) {
+    if (x.date === null ? x.columnId !== null : !ids.columns.has(x.columnId)) throw broken('توجد مهمة مرتبطة بعمود غير موجود');
+    if (x.labels.some((id) => !ids.labels.has(id))) throw broken('توجد مهمة مرتبطة بتسمية غير موجودة');
+    if (x.projectId && !ids.projects.has(x.projectId)) throw broken('توجد مهمة مرتبطة بمشروع غير موجود');
+    if (x.seriesId && (!ids.series.has(x.seriesId) || !x.seriesDate)) throw broken('توجد مهمة مرتبطة بتكرار غير موجود');
+    if (x.cover?.type === 'image' && !ids.images.has(x.cover.imageId)) throw broken('توجد مهمة مرتبطة بصورة غير موجودة');
+  }
+  if (data.sessions.filter((s) => s.status !== 'finished').length > 1) throw broken('توجد أكثر من جلسة تركيز جارية');
+
+  data.images = data.images.map((i) => ({ id: i.id, type: i.type, bytes: fromBase64(i.base64) }));
+  data.meta = data.meta.filter((m) => ['prefs', 'legacy', 'reminders'].includes(m.id)).map((m) => (m.id === 'prefs' ? cleanPrefs(m) : m));
+  return { data, exportedAt: isIso(file.exportedAt) ? file.exportedAt : null, version: String(file.version ?? '') };
+}
+
+/* ---------- الدمج ---------- */
+
+const IGNORED = new Set(['rev', 'updatedAt']);
+const canonical = (v) => {
+  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
+  if (isObj(v)) return `{${Object.keys(v).filter((k) => !IGNORED.has(k) && v[k] !== undefined).sort().map((k) => `${k}:${canonical(v[k])}`).join(',')}}`;
+  return JSON.stringify(v);
+};
+export const fingerprint = (rec) => hash(canonical(rec));
+
+const MERGED = ['labels', 'projects', 'columns', 'series', 'templates', 'tasks', 'days', 'sessions'];
+
+/** مقارنة دون كتابة: الجديد والمطابق والمختلف. */
+export function planMerge(state, data) {
+  const plan = { added: 0, same: 0, conflicts: [] };
+  for (const store of MERGED) {
+    for (const rec of data[store]) {
+      const mine = state[store].get(rec.id);
+      if (!mine) { if (store === 'tasks') plan.added++; } else if (fingerprint(mine) === fingerprint(rec)) { if (store === 'tasks') plan.same++; } else if (store === 'tasks') plan.conflicts.push({ id: rec.id, mine, theirs: rec });
+    }
+  }
+  return plan;
+}
+
+/**
+ * policy للمهام المختلفة: mine يبقي الحالية، theirs يأخذ نسخة الملف، both يحتفظ بالاثنتين.
+ * الأعمدة والتسميات والتفضيلات الحالية لا تتغير أبداً أثناء الدمج.
+ */
+export function mergeBackup(t, data, policy, known) {
+  const columnMap = new Map();
+  const doneId = t.all('columns').find((c) => c.role === 'done').id;
+  for (const column of data.columns) {
+    if (column.role === 'done') columnMap.set(column.id, doneId);
+    else {
+      if (!t.get('columns', column.id)) t.put('columns', column);
+      columnMap.set(column.id, column.id);
+    }
+  }
+  const mapped = (id) => (id == null ? id : columnMap.get(id) ?? id);
+  for (const store of ['labels', 'projects', 'templates', 'series']) {
+    for (const rec of data[store]) if (!t.get(store, rec.id)) t.put(store, rec);
+  }
+  for (const image of data.images) if (!known.images.has(image.id)) t.putRaw('images', image);
+
+  const counts = { added: 0, replaced: 0, kept: 0, copies: 0 };
+  for (const rec of data.tasks) {
+    const task = { ...rec, columnId: mapped(rec.columnId), prevColumnId: mapped(rec.prevColumnId) };
+    const mine = t.get('tasks', rec.id);
+    if (!mine) {
+      // نسخة متكررة من السلسلة نفسها واليوم نفسه موجودة بمعرّف آخر
+      if (task.seriesId && t.occurrence(task.seriesId, task.seriesDate)) { counts.kept++; continue; }
+      t.put('tasks', task);
+      counts.added++;
+    } else if (fingerprint(mine) !== fingerprint(task)) {
+      if (policy === 'theirs') { t.put('tasks', task); counts.replaced++; } else if (policy === 'both') {
+        // معرّف مشتق من المحتوى، فلا تتكرر النسخة عند استيراد الملف نفسه مرتين
+        const id = `${rec.id.slice(0, 150)}~${fingerprint(rec)}`;
+        if (!t.get('tasks', id)) { t.put('tasks', { ...task, id, seriesId: null, seriesDate: null }); counts.copies++; }
+      } else counts.kept++;
+    }
+  }
+  for (const ev of data.events) if (!known.events.has(ev.id) && t.get('tasks', ev.taskId)) t.putRaw('events', ev);
+  const running = t.all('sessions').some((s) => s.status !== 'finished');
+  for (const s of data.sessions) if (!t.get('sessions', s.id) && !(running && s.status !== 'finished')) t.put('sessions', s);
+  for (const day of data.days) {
+    const pins = [...new Set([...(t.get('days', day.id)?.pins ?? []), ...day.pins])]
+      .filter((id) => t.get('tasks', id)?.date === day.id).slice(0, PIN_LIMIT);
+    if (pins.length) t.put('days', { id: day.id, pins });
+  }
+  return counts;
+}
