@@ -11,7 +11,7 @@ import * as cmd from '../commands.js';
 import { tags } from './card.js';
 
 const PAGE = 100;
-const origin = (x) => (x.date ? tr('stored.place', { date: longDate(x.date), column: columnName(app.state.columns.get(x.columnId)) || tr('stored.lostColumn') }) : tr('nav.inbox'));
+const origin = (x) => (x.date ? tr('stored.place', { date: longDate(x.date), column: columnName(app.state.columns.get(x.columnId)) || tr('stored.lostColumn') }) : columnName(app.state.columns.get(x.columnId)) || tr('nav.inbox'));
 const more = (key, total, limit) => total > limit && h('button.btn.more', { type: 'button', onClick: () => { app.ui.limits[key] = limit + PAGE; app.render(); } }, tr('common.more', { n: num(total - limit) }));
 
 export function archiveView() {

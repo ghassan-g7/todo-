@@ -49,7 +49,7 @@ export function filterDialog() {
   });
 }
 
-const whereText = (x) => (x.date ? tr('stored.place', { date: longDate(x.date), column: columnName(app.state.columns.get(x.columnId)) }) : tr('nav.inbox'));
+const whereText = (x) => (x.date ? tr('stored.place', { date: longDate(x.date), column: columnName(app.state.columns.get(x.columnId)) }) : columnName(app.state.columns.get(x.columnId)) || tr('nav.inbox'));
 
 export function searchView() {
   const { ui, state } = app;

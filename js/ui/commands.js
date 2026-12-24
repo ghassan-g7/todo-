@@ -3,6 +3,7 @@ import { addDays, toKey, weekOf } from '../core/dates.js';
 import { parts, tr, tx } from '../core/i18n.js';
 import { byRank } from '../core/rank.js';
 import { count, dayName, duration, longDate, num, shortDate } from '../core/text.js';
+import { DEFAULT_COLUMNS, isHexColor } from '../core/schema.js';
 import { COLORS, columnName, isLive, NO_FILTERS, SORTS } from './exports.js';
 import { board, columns, dayTasks, filterCount, isDone, matcher, pinsOn, stats, steps } from '../core/query.js';
 import * as T from '../app/tasks.js';
@@ -43,9 +44,9 @@ export function showTask(id) {
   if (!x) return;
   if (x.deletedAt) app.go('trash');
   else if (x.archivedAt) app.go('archive');
-  else if (!x.date) app.go('inbox');
+  else if (!x.columnId) app.go('inbox');
   else {
-    app.openDay(x.date);
+    app.openDay(x.date ?? app.ui.date);
     const column = app.state.columns.get(x.columnId);
     app.ui.stage = Math.max(0, columns(app.state).findIndex((c) => c.id === column?.id));
     if (!visible(x)) clearFilters();
@@ -77,9 +78,9 @@ export async function quickAdd(fields, { onSuccess } = {}) {
   await app.run((t) => T.addTask(t, fields), {
     onSuccess: ({ value }) => {
       onSuccess?.(value);
-      announce(value.date ? tr('new.addedDay', { title: value.title, day: near(value.date) }) : tr('new.addedInbox', { title: value.title }));
+      announce(value.date ? tr('new.addedDay', { title: value.title, day: near(value.date) }) : tr(value.columnId === 'later' ? 'new.addedLater' : 'new.addedInbox', { title: value.title }));
       document.querySelector(`[data-key="card-${CSS.escape(value.id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      if (value.date === app.ui.date && app.ui.view === 'board' && !visible(value)) {
+      if ((value.date === app.ui.date || value.columnId === 'later') && app.ui.view === 'board' && !visible(value)) {
         toast(tx('new.hidden'), { actions: [{ label: tx('new.reveal'), run: () => { clearFilters(); showTask(value.id); } }] });
       }
     },
@@ -115,7 +116,7 @@ export async function schedule(id) {
   if (!date) return;
   const columnId = await ask({
     title: tx('move.chooseColumn'), text: long(date),
-    options: columns(app.state).filter((c) => c.role !== 'done').map((c) => ({ label: nameOf(c.id), value: c.id, primary: c.id === 'todo' })),
+    options: columns(app.state).filter((c) => c.role !== 'done' && c.id !== 'later').map((c) => ({ label: nameOf(c.id), value: c.id, primary: c.id === 'todo' })),
   });
   if (!columnId) return;
   await app.run((t) => T.placeTask(t, id, { date, columnId }), {
@@ -157,13 +158,13 @@ export async function moveTo(id, date) {
 
 export async function chooseDate(id) {
   const x = task(id);
-  const date = await pickDate({ title: tx('card.toDate'), value: x.date });
+  const date = await pickDate({ title: tx('card.toDate'), value: x.date ?? app.ui.date });
   if (date) await moveTo(id, date);
 }
 
 export async function moveToColumn(id, columnId, anchors = {}) {
   const before = task(id);
-  await app.run((t) => T.placeTask(t, id, { columnId, ...anchors }), {
+  await app.run((t) => T.placeTask(t, id, { date: before.date ?? app.ui.date, columnId, ...anchors }), {
     onSuccess: ({ op }) => {
       if (!op) return;
       saved(before.columnId === columnId ? tx('move.order') : tx('move.column', { column: nameOf(columnId) }), op, [], 'stage');
@@ -179,8 +180,12 @@ export async function chooseColumn(id, anchor) {
 }
 
 export async function toggle(id) {
-  await app.run((t) => T.toggleDone(t, id), {
-    onSuccess: ({ value }) => announce(tr(isDone(app.state, value) ? 'card.completed' : 'card.reopened', { title: value.title })),
+  await app.run((t) => T.toggleDone(t, id, app.ui.date), {
+    onSuccess: ({ value, op }) => {
+      const message = tx(isDone(app.state, value) ? 'card.completed' : 'card.reopened', { title: value.title });
+      if (value.prevColumnId === 'later' || value.columnId === 'later') saved(message, op);
+      else announce(message());
+    },
   });
 }
 
@@ -206,7 +211,7 @@ export async function copyTo(id, target = null) {
   }, { onSuccess: ({ value, op }) => saved(tx('move.copied', { day: near(date) }), op, [{ label: tx('common.view'), run: () => showTask(value.id) }]) });
 }
 
-const visibleLane = (x) => board(app.state, x.date, visible).find((c) => c.column.id === x.columnId)?.tasks.map((y) => y.id) ?? [];
+const visibleLane = (x) => board(app.state, x.date ?? app.ui.date, visible).find((c) => c.column.id === x.columnId)?.tasks.map((y) => y.id) ?? [];
 
 export async function nudge(id, step) {
   const x = task(id);
@@ -338,7 +343,7 @@ export function cardActions(id, { anchor, edit }) {
     { label: tx('card.down'), icon: 'down', disabled: sorted ? false : i === lane.length - 1, run: () => (sorted ? sortedMessage(x.columnId) : nudge(id, 1)) },
     'sep',
     !done && { label: tx('card.focus'), icon: 'timer', run: () => focusOn(id) },
-    !done && (pinned ? { label: tx('card.unpin'), icon: 'pin', run: () => unpin(id) } : { label: tx('card.pin'), icon: 'pin', run: () => pin(id) }),
+    x.date && !done && (pinned ? { label: tx('card.unpin'), icon: 'pin', run: () => unpin(id) } : { label: tx('card.pin'), icon: 'pin', run: () => pin(id) }),
     { label: tx('card.copy'), icon: 'copy', run: () => copyTo(id) },
     { label: tx('card.template'), icon: 'template', run: () => makeTemplate(id) },
     'sep',
@@ -358,9 +363,30 @@ export const swatches = (keys, chosen, onPick, { label = null, names = 'color' }
     });
   }));
 
-const pickColor = (title, value) => openDialog({
-  title, className: 'ask', render: (d) => swatches(COLORS, value, (k) => d.close(k)),
-}).closed;
+function pickColor(column) {
+  const initial = DEFAULT_COLUMNS.find((c) => c.id === column.id)?.color ?? 'blue';
+  let choice = column.color;
+  const select = (d, color) => { choice = color; d.refresh(); };
+  return openDialog({
+    title: tx('lane.colorTitle'), className: 'column-color',
+    render: (d) => {
+      const value = isHexColor(choice) ? choice : getComputedStyle(document.documentElement).getPropertyValue('--' + choice).trim();
+      return [
+        h('div.color-preview', { 'data-color': choice },
+          h('span.status', { 'data-color': choice, 'data-role': column.role }, column.role === 'done' && icon('check')),
+          h('bdi', columnName(column))),
+        swatches(COLORS, choice, (color) => select(d, color), { label: tr('lane.colorTitle') }),
+        h('label.custom-color', tr('lane.customColor'), h('bdi', value.toUpperCase()),
+          h('input', { type: 'color', value, 'aria-label': tr('lane.customColor'), onInput: (e) => select(d, e.target.value) })),
+        h('button.btn', { type: 'button', disabled: choice === initial, onClick: () => select(d, initial) }, tr('lane.resetColor')),
+      ];
+    },
+    footer: (d) => [
+      h('button.btn', { type: 'button', onClick: () => d.dismiss() }, tr('common.cancel')),
+      h('button.btn.primary.push', { type: 'button', onClick: () => d.close(choice) }, tr('common.save')),
+    ],
+  }).closed;
+}
 
 export function columnMenu(columnId, anchor) {
   const { state, ui, run } = app;
@@ -376,21 +402,21 @@ export function columnMenu(columnId, anchor) {
       const name = await promptText({ title: tx('lane.renameTitle'), label: tx('lane.name'), value: columnName(column) });
       if (name) await run((t) => C.renameColumn(t, columnId, name));
     } },
-    { label: tx('lane.color'), dot: column.color, run: async () => { const color = await pickColor(tx('lane.colorTitle'), column.color); if (color) await set({ color }); } },
+    { label: tx('lane.color'), dot: column.color, run: async () => { const color = await pickColor(column); if (color && color !== column.color) await set({ color }); } },
     { label: tx(column.collapsed ? 'lane.expand' : 'lane.collapse'), icon: 'collapse', run: () => set({ collapsed: !column.collapsed }) },
     { label: tx('lane.earlier'), icon: 'prev', disabled: i === 0, run: () => run((t) => C.shiftColumn(t, columnId, -1)) },
     { label: tx('lane.later'), icon: 'next', disabled: i === all.length - 1, run: () => run((t) => C.shiftColumn(t, columnId, 1)) },
     { heading: tx('lane.sort') },
     ...SORTS.map((k) => ({ label: tx(`sort.${k}`), checked: column.sort === k, run: () => set({ sort: k }) })),
-    { heading: tx('lane.cards', { day: near(date) }) },
+    { heading: columnId === 'later' ? tx('lane.global') : tx('lane.cards', { day: near(date) }) },
     { label: tx('lane.moveAll', { tasks }), icon: 'forward', disabled: !cards.length, run: () => openMenu(anchor, all.filter((c) => c.id !== columnId).map((c) => ({
       label: nameOf(c.id), dot: c.color, run: async () => {
-        if (!(await confirm(tx('lane.moveTitle'), tx('lane.moveText', { tasks, from: nameOf(columnId), to: nameOf(c.id), date: long(date) }), tx('lane.moveGo', { tasks })))) return;
-        await run((t) => cards.forEach((x) => T.placeTask(t, x.id, { columnId: c.id })), { onSuccess: ({ op }) => saved(tx('lane.movedAll', { tasks, column: nameOf(c.id) }), op) });
+        if (!(await confirm(tx('lane.moveTitle'), tx(columnId === 'later' ? 'lane.scheduleAll' : c.id === 'later' ? 'lane.unscheduleAll' : 'lane.moveText', { tasks, from: nameOf(columnId), to: nameOf(c.id), date: long(date) }), tx('lane.moveGo', { tasks })))) return;
+        await run((t) => cards.forEach((x) => T.placeTask(t, x.id, { date, columnId: c.id })), { onSuccess: ({ op }) => saved(tx('lane.movedAll', { tasks, column: nameOf(c.id) }), op) });
       },
     })), { title: tx('card.toColumn') }) },
     { label: tx('lane.archiveAll', { tasks }), icon: 'archive', disabled: !cards.length, run: async () => {
-      if (await confirm(tx('lane.archiveTitle'), tx('lane.archiveText', { tasks, column: nameOf(columnId), date: long(date) }), tx('lane.archiveAll', { tasks }))) await archive(cards.map((x) => x.id));
+      if (await confirm(tx('lane.archiveTitle'), tx(columnId === 'later' ? 'lane.archiveGlobal' : 'lane.archiveText', { tasks, column: nameOf(columnId), date: long(date) }), tx('lane.archiveAll', { tasks }))) await archive(cards.map((x) => x.id));
     } },
     'sep',
     { label: tx('lane.addAfter'), icon: 'plus', run: async () => {
@@ -398,8 +424,8 @@ export function columnMenu(columnId, anchor) {
       if (name) await run((t) => C.addColumn(t, { name, afterId: columnId }));
     } },
     { label: tx('lane.copy'), icon: 'copy', run: () => run((t) => C.duplicateColumn(t, columnId)) },
-    column.role === 'done'
-      ? { label: tx('lane.delete'), icon: 'trash', disabled: true, hint: tx('lane.protected') }
+    column.role === 'done' || columnId === 'later'
+      ? { label: tx('lane.delete'), icon: 'trash', disabled: true, hint: tx(columnId === 'later' ? 'lane.global' : 'lane.protected') }
       : { label: tx('lane.delete'), icon: 'trash', danger: true, run: () => removeColumn(columnId) },
   ], { title: tx('lane.options', { column: nameOf(columnId) }) });
 }
@@ -474,7 +500,7 @@ export function summaryDialog(date) {
       return [
         line(tr('summary.completed'), num(s.completed.length), s.completed.map((x) => name(x.title))),
         line(tr('summary.remaining'), num(open.length), open.map((x) => (x.checklist.length ? parts('summary.remainingSteps', { title: name(x.title), done: num(steps(x)[0]), total: num(steps(x)[1]) }) : name(x.title)))),
-        line(tr('summary.moved'), num(s.moved.length), s.moved.map((ev) => parts('summary.movedRow', { title: name(ev.snapshot.title), date: shortDate(ev.to.date) }))),
+        line(tr('summary.moved'), num(s.moved.length), s.moved.map((ev) => parts('summary.movedRow', { title: name(ev.snapshot.title), date: ev.to.date ? shortDate(ev.to.date) : columnName(app.state.columns.get('later')) }))),
         line(tr('focus.time'), duration(s.focusSeconds / 60), s.focus.map((f) => parts('summary.focusRow', { title: name(f.title), time: duration(f.seconds / 60) }))),
       ];
     },

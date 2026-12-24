@@ -142,8 +142,10 @@ function repeatFields(rule, date, setRule) {
 
 const eventText = (e) => {
   if (e.type === 'create') return tr(e.auto ? 'event.createAuto' : 'event.create');
-  if (e.type === 'move') return tr('event.move', { from: longDate(e.from.date), to: longDate(e.to.date) });
-  if (e.type === 'schedule') return tr('event.schedule', { to: longDate(e.to.date) });
+  if (e.type === 'globalize') return tr('event.globalize', { day: longDate(e.from.date) });
+  if (e.type === 'move') return tr('event.move', { from: longDate(e.from.date), to: e.to.date ? longDate(e.to.date) : columnName(app.state.columns.get('later')) });
+  if (e.type === 'schedule') return tr('event.schedule', { to: e.to.date ? longDate(e.to.date) : columnName(app.state.columns.get('later')) });
+  if (e.type === 'stage' && e.from?.date && e.to?.columnId === 'later') return tr('event.move', { from: longDate(e.from.date), to: columnThen(e) });
   if (e.type === 'stage') return tr('event.stage', { column: columnThen(e) });
   return tr(`event.${e.type}`);
 };
@@ -170,7 +172,7 @@ export async function openDetails(id, { restore = null } = {}) {
 
   const save = async () => {
     if (!draft.title.trim()) { toast(tx('error.title'), { kind: 'error' }); d.el.querySelector('.title-input').focus(); return false; }
-    if (rule) { try { checkRule(rule, draft.date ?? toKey()); } catch (e) { toast(() => e.message, { kind: 'error' }); return false; } }
+    if (rule) { try { checkRule(rule, draft.date ?? base.seriesDate ?? toKey()); } catch (e) { toast(() => e.message, { kind: 'error' }); return false; } }
     if (!dirty()) return true;
 
     draft.checklist = draft.checklist.map((s) => ({ ...s, text: s.text.trim() })).filter((s) => s.text);
@@ -198,7 +200,7 @@ export async function openDetails(id, { restore = null } = {}) {
         if (image && !dropImage) { t.putRaw('images', image); fields.cover = { type: 'image', imageId: image.id }; }
         else if (image) delete fields.cover;
         updateTask(t, id, fields);
-        if (draft.date && (changed.includes('date') || changed.includes('columnId'))) {
+        if ((draft.date || draft.columnId === 'later') && (changed.includes('date') || changed.includes('columnId'))) {
           placeTask(t, id, { date: draft.date, columnId: draft.columnId ?? undefined });
         }
         const saved = t.get('tasks', id);
@@ -234,7 +236,7 @@ export async function openDetails(id, { restore = null } = {}) {
     if (!(await save())) return;
     d.close(true);
     const x = task();
-    if (finished && x?.date && !isDone(app.state, x)) {
+    if (finished && x?.columnId && !isDone(app.state, x)) {
       toast(tx('task.stepsDone'), { actions: [{ label: tx('task.finish'), run: () => cmd.toggle(id) }] });
     }
   };
@@ -299,11 +301,14 @@ export async function openDetails(id, { restore = null } = {}) {
           onKeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); saveAndClose(); } },
         }),
         h('div.field-row',
-          now.date && h('label.field.inline', h('span', tr('task.column')), h('select', { value: draft.columnId, onChange: (e) => set('columnId', e.target.value) },
+          now.columnId && h('label.field.inline', h('span', tr('task.column')), h('select', { value: draft.columnId, onChange: (e) => {
+            draft.date = e.target.value === 'later' ? null : draft.date ?? app.ui.date;
+            set('columnId', e.target.value);
+          } },
             columns(app.state).map((c) => h('option', { value: c.id, selected: c.id === draft.columnId }, columnName(c))))),
           h('button.field-btn', {
             type: 'button', disabled: done && draft.columnId === now.columnId, title: done ? tr('task.dayLocked') : null,
-            onClick: async () => { const k = await pickDate({ title: tx('task.day'), value: draft.date }); if (k) { draft.columnId ??= 'todo'; set('date', k); } },
+            onClick: async () => { const k = await pickDate({ title: tx('task.day'), value: draft.date }); if (k) { if (!draft.columnId || draft.columnId === 'later') draft.columnId = 'todo'; set('date', k); } },
           }, icon('calendar'), h('span', tr('task.day')), h('strong', draft.date ? longDate(draft.date) : tr('task.unscheduled')))),
         section('note', tr('task.description'), h('textarea.desc', { rows: 3, value: draft.description, placeholder: tr('task.descriptionHint'), 'aria-label': tr('task.description'), dir: 'auto', onInput: (e) => { draft.description = e.target.value; grow(e.target); touch(); } })),
         checklist(draft, touch, () => d.refresh()),
@@ -351,7 +356,7 @@ export async function openDetails(id, { restore = null } = {}) {
         h('button.btn.primary', { type: 'button', onClick: saveAndClose }, tr('common.save')),
         h('button.btn', { type: 'button', onClick: () => d.dismiss() }, tr('common.cancel')),
         h('button.btn.push', { type: 'button', 'aria-haspopup': 'menu', onClick: (e) => {
-          const items = now.date
+          const items = now.columnId
             ? cmd.cardActions(id, { anchor: () => document.querySelector('[data-focus="home"]') })
             : [{ label: tx('move.schedule'), icon: 'calendar', run: () => cmd.schedule(id) }, { label: tx('card.template'), icon: 'template', run: () => cmd.makeTemplate(id) }, { label: tx('card.trash'), icon: 'trash', danger: true, run: () => cmd.trash([id]) }];
           openMenu(e.currentTarget, items.filter(Boolean).map((x) => (x.run ? { ...x, run: () => leaveThen(x.run) } : x)), { title: tx('task.actionsTitle') });
@@ -377,7 +382,7 @@ export function newTask({ inbox = false, restore = null } = {}) {
   const { state, ui } = app;
   const open = columns(state);
   const draft = restore?.draft ?? { title: '', date: inbox || ui.view === 'inbox' ? null : ui.date, columnId: 'todo', templateId: null };
-  if (!state.columns.has(draft.columnId)) draft.columnId = open.find((c) => c.role !== 'done').id;
+  if (!state.columns.has(draft.columnId)) draft.columnId = open.find((c) => c.role !== 'done' && c.id !== 'later').id;
   if (draft.date && !isKey(draft.date)) draft.date = ui.date;
   const touch = () => (draft.title.trim() ? keepDraft({ id: null, draft }) : dropDraft());
   const templates = [...state.templates.values()];
@@ -407,11 +412,11 @@ export function newTask({ inbox = false, restore = null } = {}) {
     render: (api) => [
       h('form', { onSubmit: (e) => { e.preventDefault(); submit(false); } },
         h('input.title-input', { type: 'text', value: draft.title, maxlength: 200, placeholder: tr(draft.templateId ? 'new.templatePrompt' : 'new.prompt'), 'aria-label': tr('task.name'), autofocus: true, autocomplete: 'off', enterkeyhint: 'done', dir: 'auto', onInput: (e) => { draft.title = e.target.value; touch(); } })),
-      h('p.where', { role: 'status' }, draft.date
+      h('p.where', { role: 'status' }, draft.date && draft.columnId === 'later' ? tr('lane.global') : draft.date
         ? parts('new.where', { date: h('strong', longDate(draft.date)), column: h('strong', h('bdi', columnName(app.state.columns.get(draft.columnId)))) })
         : parts('new.whereInbox', { inbox: h('strong', tr('nav.inbox')) })),
       h('div.field-row',
-        h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: tx('task.day'), value: draft.date, clear: tx('new.noDate') }); if (k !== undefined) { draft.date = k; touch(); api.refresh(); } } }, icon('calendar'), h('strong', draft.date ? longDate(draft.date) : tr('nav.inbox'))),
+        h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: tx('task.day'), value: draft.date, clear: tx('new.noDate') }); if (k !== undefined) { draft.date = k; if (draft.columnId === 'later') draft.columnId = 'todo'; touch(); api.refresh(); } } }, icon('calendar'), h('strong', draft.date && draft.columnId === 'later' ? tr('task.unscheduled') : draft.date ? longDate(draft.date) : tr('nav.inbox'))),
         draft.date && h('label.field.inline', h('span', tr('task.column')), h('select', { value: draft.columnId, onChange: (e) => { draft.columnId = e.target.value; touch(); api.refresh(); } }, open.map((c) => h('option', { value: c.id, selected: c.id === draft.columnId }, columnName(c)))))),
       templates.length > 0 && h('div.chips', { role: 'group', 'aria-label': tr('settings.templates') }, h('span.chips-label', icon('template'), tr('new.fromTemplate')),
         templates.map((x) => h('button.chip', { type: 'button', 'data-key': x.id, 'aria-pressed': String(draft.templateId === x.id), onClick: () => { draft.templateId = draft.templateId === x.id ? null : x.id; api.refresh(); } }, h('bdi', x.name)))),

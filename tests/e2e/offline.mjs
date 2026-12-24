@@ -65,6 +65,7 @@ export default {
     // نسخ متكررة ليوم آخر
     await goDay(page, WED);
     eq(await titles(page, 'todo'), ['مراجعة المحاضرة', 'كُتبت دون اتصال']);
+    eq(await titles(page, 'later'), ['ترتيب الملفات', 'شراء دفتر جديد']);
     // التقويم والبحث
     await page.locator('[data-focus="tab-calendar"]').click();
     await settle(page);

@@ -7,6 +7,8 @@
   var light = look.theme === 'light' || (look.theme === 'system' && matchMedia('(prefers-color-scheme: light)').matches);
   var english = look.language === 'en' || (look.language === 'system' && !/^ar\b/i.test(navigator.language || ''));
   root.dataset.theme = light ? 'light' : 'dark';
+  root.dataset.density = ['compact', 'comfortable', 'spacious'].includes(look.density) ? look.density
+    : matchMedia('(max-width: 51.25em)').matches ? 'comfortable' : 'compact';
   root.dataset.bg = look.background || 'plain';
   root.dataset.accent = look.accent || 'mint';
   root.lang = english ? 'en' : 'ar';

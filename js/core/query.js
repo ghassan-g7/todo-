@@ -24,7 +24,7 @@ export const sorters = {
 export const dayTasks = (state, date) => state.tasksOn(date).filter(isLive);
 
 export function board(state, date, keep = () => true) {
-  const tasks = dayTasks(state, date);
+  const tasks = [...dayTasks(state, date), ...dayTasks(state, 'later')];
   return columns(state).map((column) => {
     const all = tasks.filter((x) => x.columnId === column.id);
     return { column, total: all.length, tasks: all.filter(keep).sort(sorters[column.sort] ?? byRank) };
@@ -119,7 +119,7 @@ export function matcher(state, filters, now = new Date()) {
 
 export function search(state, filters, { date = null } = {}) {
   const keep = matcher(state, filters);
-  const source = date ? state.tasksOn(date) : [...state.tasks.values()];
+  const source = date ? [...state.tasksOn(date), ...state.tasksOn('later')] : [...state.tasks.values()];
   const order = new Map(columns(state).map((c, i) => [c.id, i]));
   return source.filter((x) => isLive(x) && keep(x)).sort((a, b) =>
     (a.date ?? '') !== (b.date ?? '') ? ((a.date ?? '') < (b.date ?? '') ? 1 : -1)

@@ -29,6 +29,7 @@ export default {
     const page = await open({ motion: true });
     await seed(page, DESIGN);
     const before = await rev(page);
+    const originalHeight = (await card(page, 'تصميم الواجهة').boundingBox()).height;
     await drag(page, card(page, 'تصميم الواجهة'), below(page, 'كتابة التقرير'), { hold: true });
     // الشكل أثناء السحب: ميل وظل وإطار نعناعي، وموضع متقطع محجوز
     const look = await page.evaluate(() => {
@@ -38,7 +39,7 @@ export default {
       return { tilt: Math.round((Math.atan2(m.b, m.a) * 180) / Math.PI), border: g.borderTopColor, shadow: g.boxShadow !== 'none', slot: getComputedStyle(slot).borderTopStyle, lane: slot.closest('[data-lane]').dataset.lane, height: slot.offsetHeight };
     });
     eq([look.tilt, look.border, look.shadow, look.slot, look.lane], [-4, 'rgb(98, 248, 203)', true, 'dashed', 'doing']);
-    assert.ok(look.height > 100, 'الفراغ بحجم البطاقة');
+    assert.ok(originalHeight > 0 && Math.abs(look.height - originalHeight) <= 1, 'الفراغ بحجم البطاقة');
     eq(await rev(page), before, 'لا كتابة قبل الإفلات');
     await page.mouse.up();
     await saves(page);
@@ -270,16 +271,16 @@ export default {
     await press(page, 'خيارات اليوم');
     await choose(page, 'ترحيل غير المنجز');
     const d = topDialog(page);
-    assert.match(await d.textContent(), /٥ مهام غير منجزة في الثلاثاء، ١٠ نوفمبر/);
+    assert.match(await d.textContent(), /٣ مهام غير منجزة في الثلاثاء، ١٠ نوفمبر/);
     assert.match(await d.textContent(), /إلى\s*الأربعاء، ١١ نوفمبر/);
-    eq(await d.locator('.check-row span').allTextContents(), ['ترتيب الملفات', 'شراء دفتر جديد', 'مراجعة المحاضرة', 'تصميم الواجهة', 'كتابة التقرير']);
+    eq(await d.locator('.check-row span').allTextContents(), ['مراجعة المحاضرة', 'تصميم الواجهة', 'كتابة التقرير']);
     const before = await rev(page);
-    await d.getByLabel(/شراء دفتر جديد/).uncheck();
-    await answer(page, 'ترحيل ٤ مهام إلى الأربعاء');
+    await d.getByLabel(/مراجعة المحاضرة/).uncheck();
+    await answer(page, 'ترحيل مهمتان إلى الأربعاء');
     eq(await rev(page) - before, 1, 'معاملة واحدة');
-    eq(await board(page), { later: ['شراء دفتر جديد'], todo: [], doing: [], done: ['إرسال البريد', 'دفع الفاتورة'] });
+    eq(await board(page), { later: ['ترتيب الملفات', 'شراء دفتر جديد'], todo: ['مراجعة المحاضرة'], doing: [], done: ['إرسال البريد', 'دفع الفاتورة'] });
     await goDay(page, WED);
-    eq(await board(page), { later: ['ترتيب الملفات'], todo: ['مراجعة المحاضرة', 'تصميم الواجهة'], doing: ['كتابة التقرير'], done: [] });
+    eq(await board(page), { later: ['ترتيب الملفات', 'شراء دفتر جديد'], todo: ['تصميم الواجهة'], doing: ['كتابة التقرير'], done: [] });
     // إغلاق وفتح من جديد
     const ctx = page.context();
     await page.close();
@@ -287,7 +288,7 @@ export default {
     eq(await heading(again), 'الثلاثاء، ١٠ نوفمبر');
     await again.locator('.moved-head').click();
     await settle(again);
-    eq(await again.locator('.moved-title').allTextContents(), ['ترتيب الملفات', 'مراجعة المحاضرة', 'تصميم الواجهة', 'كتابة التقرير']);
+    eq(await again.locator('.moved-title').allTextContents(), ['تصميم الواجهة', 'كتابة التقرير']);
     assert.match(await again.locator('.moved-list li').last().textContent(), /٢ من ٤/);
   },
 
@@ -307,7 +308,7 @@ export default {
     await saves(page);
     const [task] = await saved(page, 'المهمة');
     eq([task.columnId, task.completedOn, task.prevColumnId], ['done', TUE, 'later']);
-    eq((await events(page, id)).map((e) => e.type), ['create', 'complete', 'reopen', 'complete', 'reopen', 'complete'], 'السجل محفوظ كاملاً');
+    eq((await events(page, id)).map((e) => e.type), ['create', 'complete', 'reopen', 'complete', 'reopen', 'stage', 'schedule', 'complete'], 'السجل محفوظ كاملاً');
     // الأرقام متطابقة في كل الشاشات
     assert.match(await page.locator('.day-progress').textContent(), /١ من ٢ منجزة/);
     await press(page, 'عرض القائمة');

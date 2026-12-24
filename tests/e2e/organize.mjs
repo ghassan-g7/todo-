@@ -8,6 +8,33 @@ const results = (page) => page.locator('.results .card-title').allTextContents()
 const openTask = async (page, title) => { await card(page, title).locator('.card-title').click(); await settle(page); };
 
 export default {
+  'column-colors': async ({ open }) => {
+    const { DESIGN, shot, prefer } = await import('./lib.mjs');
+    const page = await open({ width: 1280, height: 610 });
+    await seed(page, DESIGN);
+    const todo = page.locator('.lane[data-lane="todo"]');
+    const show = async () => {
+      await todo.locator('.lane-menu').click();
+      await choose(page, 'تغيير اللون');
+    };
+    await show();
+    await page.locator('.column-color [data-color="pink"].swatch').click();
+    await page.locator('.column-color input').fill('#fe6895');
+    await shot(page, 'picker');
+    await press(page, 'حفظ');
+    await saves(page);
+    await reload(page);
+    eq(await todo.getAttribute('data-color'), '#fe6895');
+    await shot(page, 'colors');
+    await goDay(page, WED);
+    await prefer(page, {theme:'light'});
+    eq(await todo.locator('.status').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(254, 104, 149)');
+    await show();
+    await press(page, 'استعادة اللون الافتراضي');
+    await press(page, 'حفظ');
+    await saves(page);
+    eq(await todo.getAttribute('data-color'), 'purple');
+  },
   '10 حذف المنجزة الظاهرة ثم إضافة مهمة ثم التراجع': async ({ open }) => {
     const page = await open();
     await seed(page, [

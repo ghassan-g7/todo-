@@ -1,4 +1,53 @@
-# Mahami V2 (مهامي): handoff
+# Mahami 2.1 · Release
+
+Branch `feature/mahami-display-density` from `74b92ba`. Approved for release to tasks.g7logic.com. Offline bundle 51c967150003. The V2 notes below are historical, including the old deployment and rollback procedure.
+
+## Display and scheduling
+
+- Settings → Language & appearance → Display density. A null preference follows the existing 51.25em breakpoint. Narrow screens start in Comfortable and desktops start in Compact. Choosing a mode persists it in IndexedDB and the startup appearance cache. Reset Appearance clears the explicit density. Restore reads the file preference, merge leaves local preferences untouched.
+- The desktop tokens in `css/app.css` size navigation, the date strip, controls and content separately. Card height follows content in Compact and Comfortable. Spacious preserves V2 desktop spacing. Touch overrides keep interactive surfaces large. No runtime dependency, browser zoom manipulation or backend was added.
+- The stable column ID `later` identifies the global list even when renamed. A task with a null date and this column lives in the shared backlog. A null date and null column still mean Inbox. Other tasks keep a board date. The board and grouped list include the backlog once. Day totals, calendar, daily rollover and automatic day-wide bulk actions exclude it. An explicit selection can archive or trash global cards. Daily pins are removed when a card leaves the day.
+- Moving to a daily column schedules the task on the viewed day. Dropping on a date schedules in To do (or the first available open daily column). A dated copy is independent. Completing from Later places the card on the selected day and preserves the existing statistics rule of counting actual completion time. Reopening that card restores Later. Undo restores the previous state. New recurring series need a date. A moved occurrence keeps its series ID and original occurrence date. Future scheduled occurrences of an old Later series use the daily To do fallback.
+- The Later column cannot be deleted. A renamed or collapsed column retains its properties. Existing sort options still work.
+
+- Column menu → Change color offers a palette, a custom color and a per-column reset. Confirm with Save. Column colors apply to every date in both board and grouped list views. Backups accept six-digit hex values for columns.
+
+## Upgrade and recovery
+
+IndexedDB version 2 runs `js/data/upgrade.js` inside the browser's atomic versionchange transaction. Existing data stores, indexes and settings are retained. A failed transaction rolls back. Close any old tabs and retry after addressing storage or access errors. Never clear site data.
+
+The migration orders dated Later cards by date, then previous manual rank, creation time and ID. It keeps the same IDs and associated information, including inactive records. It records former dates as history with deterministic identifiers, removes stale pins, and restores a missing built-in Later column. Identical titles remain separate. Backup format 2 uses the same normalization for incoming V2 format 1 files before restore or merge. Existing conflict handling continues to own the resulting records. No daily cloning job is involved.
+
+**Before an approved release** export a V2 backup from each browser holding real tasks. Validate the candidate with isolated profiles. Verify the service worker manifest and the tracked files, preserve CNAME, and merge and push only with explicit owner approval. After publication check the Pages build, reload, migration, offline use and a fresh backup on each device.
+
+**If a rollback is required** preserve current browser storage and export a 2.1 backup first. A direct revert to V2 cannot read IndexedDB version 2 or format 2 backups. Prefer a forward fix retaining version 2 storage. To roll back the interface, ship a compatible build retaining the 2.1 data layer and global Later semantics after testing with a copied backup. A pre-upgrade V2 export can be read by V2 in a separate clean profile but excludes later edits. Never overwrite the only post-upgrade copy.
+
+## Validation
+
+- 73 unit tests passed, including eight new backlog and density cases.
+- Edge 159 and Chrome 159 each passed 52 functional tests and 23 layout and contrast tests across runs. The last related checks were rerun after the last edits. Results include retries. Initial runs exposed V2 assumptions about card height, daily rollover, history, pinning and column deletion. The updated tests check the exact source card height and exercise daily-only operations on scheduled tasks. Tablet touch targets were corrected after layout failures. Some parallel runs timed out and passed individually.
+- Chrome measured 108 combinations of viewport, language, theme and density. The standalone comparison run initially hit navigation timeouts under load, then used the same local test server with separate browser contexts. Its Wednesday assertion now checks the existing scheduled reading task. The before and after boards use identical fixtures. The daily total fell from 40 to 30 because the ten Later cards are unscheduled.
+- The optional `node tests/e2e/verify-release.mjs` script uses MAHAMI_BASE and MAHAMI_SHOTS as described below. Verified a V2-to-2.1 upgrade and second launch with the same test profile, two tasks with matching titles and separate IDs, a separate Inbox item, and retained preferences. Chrome device scale factors 1.25 and 1.5 showed six and five short cards at 1536 × 691 and 1280 × 576.
+- Offline tests used a stopped local server, with zero requests during offline operations. No real profile, production deployment, native Windows scaling change, physical phone, installed-icon launch, Safari or Firefox was tested for this candidate.
+
+Use the test setup below. Run `node --test "tests/unit/*.test.mjs"`, `node tools/precache.mjs --check`, and `node tests/e2e/run.mjs` in Edge and Chrome. `node tests/e2e/density.mjs` captures the nine viewport sizes across both languages, themes and all three densities. Set MAHAMI_BASE to an extracted copy of 74b92ba for the before image and MAHAMI_SHOTS to a separate output directory. Browser tests use throwaway data. The current offline bundle includes 51 files.
+
+| Viewport | Header | Date row | Week | Short card | Fully visible To do cards |
+|---|---:|---:|---:|---:|---:|
+| 1280 × 575, V2 | 62.4 | 64.5 | 98.8 | 124.2 | 1 |
+| 1280 × 575 | 54.4 | 48.6 | 73.2 | 50.2 | 5 |
+| 1280 × 720 | 54.4 | 48.6 | 73.2 | 50.2 | 6 |
+| 1366 × 768 | 55.2 | 49.4 | 74.3 | 51.0 | 7 |
+| 1440 × 900 | 56.0 | 50.0 | 75.3 | 51.6 | 8 |
+| 1536 × 864 | 56.9 | 50.9 | 76.6 | 52.5 | 8 |
+| 1920 × 1080 | 58.2 | 52.1 | 78.4 | 53.6 | 10 |
+| 2560 × 1440 | 58.2 | 52.1 | 78.4 | 53.6 | 10 |
+
+Measurements use CSS pixels at 100% with 10 cards per lane, including longer titles and optional details. Compact, Comfortable and Spacious showed 5, 3 and 1 full cards respectively at 1280 × 575. Real counts depend on content, pins and open notices.
+
+---
+
+# V2 release history
 
 **Live at [tasks.g7logic.com](https://tasks.g7logic.com/) since 23 December 2026.** Built on `feature/mahami-v2` and merged into `main` as `81d734d`, with the owner's approval. The version before it is `40745a3`.
 

@@ -44,7 +44,7 @@ function spawn(t, series, date) {
   const seg = series.segments.filter((s) => s.from <= date).at(-1);
   const { columnId, checklist, due, ...fields } = seg.fields;
   const wanted = t.get('columns', columnId);
-  const column = wanted && wanted.role !== 'done' ? wanted : todoColumn(t);
+  const column = wanted && wanted.id !== 'later' && wanted.role !== 'done' ? wanted : todoColumn(t);
   const task = t.put('tasks', {
     ...emptyTask(), ...fields,
     id: occurrenceKey(series.id, date),
@@ -93,10 +93,10 @@ const later = (t, seriesId, from, exceptId) => t.all('tasks').filter((x) =>
 
 /** «هذه وما بعدها»: مقطع جديد ابتداءً من النسخة المحددة. الماضي والمنجز لا يتغيران. */
 export function editSeriesFrom(t, task, rule) {
-  checkRule(rule, task.date);
+  checkRule(rule, task.date ?? task.seriesDate);
   const series = t.get('series', task.seriesId);
   const from = task.seriesDate;
-  const fields = seriesFields(task, series.segments.at(-1).fields?.columnId ?? null);
+  const fields = seriesFields({ ...task, date: task.date ?? task.seriesDate }, series.segments.at(-1).fields?.columnId ?? null);
   t.patch('series', series.id, {
     segments: [...series.segments.filter((s) => s.from < from), { from, rule, fields }],
   });
@@ -107,7 +107,7 @@ export function editSeriesFrom(t, task, rule) {
     const { columnId, checklist, due, ...shared } = fields;
     t.patch('tasks', other.id, {
       ...shared,
-      due: dueFor(fields, other.date),
+      due: other.date ? dueFor(fields, other.date) : other.due,
       checklist: checklist.map((text) => known.get(text) ?? { id: newId(), text, done: false }),
     });
   }

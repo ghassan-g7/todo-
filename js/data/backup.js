@@ -3,7 +3,8 @@ import { isKey, isTime } from '../core/dates.js';
 import { hash } from '../core/ids.js';
 import { isRank } from '../core/rank.js';
 import { LANGUAGES, tx } from '../core/i18n.js';
-import { ACCENTS, APP_VERSION, BACKGROUNDS, BACKUP_FORMAT, COLORS, DEFAULT_PREFS, emptyTask, isLive, PIN_LIMIT, PRIORITIES, safeUrl, SORTS, STORES, THEMES, UserError } from '../core/schema.js';
+import { upgradeLater } from './upgrade.js';
+import { isHexColor, DENSITIES, ACCENTS, APP_VERSION, BACKGROUNDS, BACKUP_FORMAT, COLORS, DEFAULT_PREFS, emptyTask, isLive, PIN_LIMIT, PRIORITIES, safeUrl, SORTS, STORES, THEMES, UserError } from '../core/schema.js';
 
 export const MAX_BACKUP_MB = 300;
 
@@ -82,7 +83,7 @@ const SHAPES = {
     seriesId: orNull(isId), seriesDate: orNull(isKey), archivedAt: orNull(isIso), deletedAt: orNull(isIso), rev: Number.isInteger,
   },
   columns: {
-    name: str(200), role: (v) => ['later', 'todo', 'doing', 'done', 'custom'].includes(v), color, rank: isRank,
+    name: str(200), role: (v) => ['later', 'todo', 'doing', 'done', 'custom'].includes(v), color: (v) => color(v) || isHexColor(v), rank: isRank,
     collapsed: bool, sort: (v) => SORTS.includes(v), renamed: orNull(bool),
   },
   labels: tag,
@@ -109,6 +110,7 @@ function cleanPrefs(p) {
   return {
     ...DEFAULT_PREFS,
     language: pick(p.language, LANGUAGES, null), // نسخة سابقة لاختيار اللغة: تبقى لغة الجهاز المستعيد
+    density: pick(p.density, DENSITIES, null),
     theme: pick(p.theme, THEMES, 'dark'),
     background: pick(p.background, BACKGROUNDS, 'plain'),
     accent: pick(p.accent, ACCENTS, 'mint'),
@@ -153,7 +155,7 @@ export function parseBackup(text) {
     throw new BackupError('backup.badDone');
   }
   for (const x of data.tasks) {
-    if (x.date === null ? x.columnId !== null : !ids.columns.has(x.columnId)) throw new BackupError('backup.badColumn');
+    if (x.date === null ? x.columnId !== null && !(x.columnId === 'later' && ids.columns.has('later')) : !ids.columns.has(x.columnId)) throw new BackupError('backup.badColumn');
     if (x.labels.some((id) => !ids.labels.has(id))) throw new BackupError('backup.badLabel');
     if (x.projectId && !ids.projects.has(x.projectId)) throw new BackupError('backup.badProject');
     if (x.seriesId && (!ids.series.has(x.seriesId) || !x.seriesDate)) throw new BackupError('backup.badSeries');
@@ -161,6 +163,16 @@ export function parseBackup(text) {
   }
   if (data.sessions.filter((s) => s.status !== 'finished').length > 1) throw new BackupError('backup.badSessions');
 
+  const changes = upgradeLater(data);
+  for (const [store, rows] of Object.entries(changes)) {
+    if (!rows.length) continue;
+    const all = new Map(data[store].map((x) => [x.id, x]));
+    for (const row of rows) {
+      if (store === 'events' && all.has(row.id)) throw new BackupError('backup.badData');
+      all.set(row.id, row);
+    }
+    data[store] = [...all.values()];
+  }
   data.images = data.images.map((i) => ({ id: i.id, type: i.type, bytes: fromBase64(i.base64) }));
   data.meta = data.meta.filter((m) => ['prefs', 'legacy', 'reminders'].includes(m.id)).map((m) => (m.id === 'prefs' ? cleanPrefs(m) : m));
   return { data, exportedAt: isIso(file.exportedAt) ? file.exportedAt : null, version: String(file.version ?? '') };

@@ -47,15 +47,16 @@ export function shiftColumn(t, id, step) {
 
 export function deleteColumn(t, id, destinationId) {
   const column = t.get('columns', id);
+  if (id === 'later') throw new UserError('lane.global');
   if (column.role === 'done') throw new UserError('error.doneColumn');
-  if (columnsOf(t).filter((c) => c.role !== 'done').length < 2) throw new UserError('error.lastColumn');
+  if (columnsOf(t).filter((c) => c.role !== 'done' && c.id !== 'later').length < 2) throw new UserError('error.lastColumn');
   const cards = t.all('tasks').filter((x) => x.columnId === id).sort(byRank);
   if (cards.length) {
     if (!destinationId || destinationId === id || !t.get('columns', destinationId)) throw new UserError('error.destination');
     // النقل إلى عمود الإنجاز هنا سيسجّل إنجازات لم تحدث
     if (t.get('columns', destinationId).role === 'done') throw new UserError('error.destinationDone');
     for (const card of cards) {
-      if (isLive(card)) placeTask(t, card.id, { columnId: destinationId });
+      if (isLive(card) || destinationId === 'later') placeTask(t, card.id, { columnId: destinationId });
       else t.patch('tasks', card.id, { columnId: destinationId });
     }
   }

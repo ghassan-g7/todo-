@@ -1,6 +1,6 @@
 // عمليات المهام. كل دالة تعمل داخل Mutation واحدة، فإما أن تُحفظ كاملة أو لا تُحفظ.
 import { byRank, rankBetween } from '../core/rank.js';
-import { cleanTitle, emptyTask, isLive, PIN_LIMIT, TITLE_MAX, UserError } from '../core/schema.js';
+import { cleanTitle, emptyTask, isLater, isLive, PIN_LIMIT, TITLE_MAX, UserError } from '../core/schema.js';
 import { newId } from '../core/ids.js';
 import { num } from '../core/text.js';
 
@@ -13,11 +13,11 @@ const must = (t, id) => {
 export const columnsOf = (t) => t.all('columns').sort(byRank);
 export const doneColumn = (t) => columnsOf(t).find((c) => c.role === 'done');
 export const todoColumn = (t) =>
-  t.get('columns', 'todo') ?? columnsOf(t).find((c) => c.role !== 'done');
+  t.get('columns', 'todo') ?? columnsOf(t).find((c) => c.role !== 'done' && c.id !== 'later');
 
 /** البطاقات الظاهرة على لوحة يوم، بالترتيب اليدوي. */
 export const lane = (t, date, columnId) =>
-  t.tasksOn(date).filter((x) => x.columnId === columnId && isLive(x)).sort(byRank);
+  t.tasksOn(columnId === 'later' ? 'later' : date).filter((x) => x.columnId === columnId && isLive(x)).sort(byRank);
 
 /**
  * رتبة موضع داخل عمود. البطاقات الظاهرة تُستخدم مراسي،
@@ -59,7 +59,8 @@ function dropPin(t, task, reason) {
 export function addTask(t, { title, date = null, columnId = null, atStart = false, ...fields }) {
   const text = cleanTitle(title);
   if (text.length > TITLE_MAX) throw new UserError('error.titleLong', { n: num(TITLE_MAX) });
-  const target = date ? (t.get('columns', columnId) ?? todoColumn(t)) : null;
+  if (columnId === 'later') date = null;
+  const target = columnId === 'later' ? t.get('columns', 'later') : date ? (t.get('columns', columnId) ?? todoColumn(t)) : null;
   const done = target?.role === 'done';
   const task = t.put('tasks', {
     ...emptyTask(),
@@ -95,9 +96,9 @@ export function updateTask(t, id, fields) {
  */
 export function placeTask(t, id, { date, columnId, beforeId, afterId, atStart } = {}) {
   const task = must(t, id);
-  const toDate = date ?? task.date;
   const source = t.get('columns', task.columnId);
-  let target = t.get('columns', columnId ?? task.columnId) ?? todoColumn(t);
+  const target = (isLater(task) && date && !columnId ? null : t.get('columns', columnId ?? task.columnId)) ?? todoColumn(t);
+  const toDate = target.id === 'later' ? null : date ?? task.date ?? t.today;
   const dateChanged = toDate !== task.date;
   const wasDone = source?.role === 'done';
   const isDone = target.role === 'done';
@@ -121,7 +122,9 @@ export function placeTask(t, id, { date, columnId, beforeId, afterId, atStart } 
   const moved = t.patch('tasks', id, next);
 
   if (wasDone && !isDone) t.event('reopen', moved, { from: place(task), completedAt: task.completedAt });
-  if (dateChanged) {
+  if (dateChanged && isLater(moved)) {
+    t.event('stage', moved, { from: place(task), to: place(moved) });
+  } else if (dateChanged) {
     // اللقطة تصف المهمة كما كانت لحظة مغادرة اليوم
     const ev = t.event(task.date ? 'move' : 'schedule', task.date ? task : moved, { from: place(task), to: place(moved) });
     if (wasDone && !isDone) ev.snapshot.done = false;
@@ -132,11 +135,11 @@ export function placeTask(t, id, { date, columnId, beforeId, afterId, atStart } 
   return moved;
 }
 
-export function toggleDone(t, id) {
+export function toggleDone(t, id, selectedDate = t.today) {
   const task = must(t, id);
-  if (!task.date) throw new UserError('error.ideaNeedsDay');
+  if (!task.date && !isLater(task)) throw new UserError('error.ideaNeedsDay');
   if (t.get('columns', task.columnId)?.role !== 'done') {
-    return placeTask(t, id, { columnId: doneColumn(t).id });
+    return placeTask(t, id, { date: task.date ?? selectedDate, columnId: doneColumn(t).id });
   }
   const back = t.get('columns', task.prevColumnId);
   return placeTask(t, id, { columnId: back && back.role !== 'done' ? back.id : todoColumn(t).id });
@@ -150,16 +153,16 @@ export function moveToDate(t, id, date, { reopen = false } = {}) {
   if (column?.role === 'done') {
     if (!reopen) throw new UserError('error.doneMove');
     const back = t.get('columns', task.prevColumnId);
-    return placeTask(t, id, { date, columnId: back && back.role !== 'done' ? back.id : todoColumn(t).id });
+    return placeTask(t, id, { date, columnId: back && back.id !== 'later' && back.role !== 'done' ? back.id : todoColumn(t).id });
   }
-  return placeTask(t, id, { date, columnId: column?.id ?? todoColumn(t).id });
+  return placeTask(t, id, { date, columnId: isLater(task) ? todoColumn(t).id : column?.id ?? todoColumn(t).id });
 }
 
 /** ترحيل مجموعة مع حفظ ترتيبها النسبي. */
 export function rollover(t, ids, date) {
   const order = new Map(columnsOf(t).map((c, i) => [c.id, i]));
   const tasks = ids.map((id) => must(t, id))
-    .filter((x) => t.get('columns', x.columnId)?.role !== 'done' && x.date !== date)
+    .filter((x) => t.get('columns', x.columnId)?.role !== 'done' && x.date && x.date !== date)
     .sort((a, b) => order.get(a.columnId) - order.get(b.columnId) || byRank(a, b));
   tasks.forEach((x) => moveToDate(t, x.id, date));
   return tasks.length;
@@ -181,7 +184,7 @@ const freshSteps = (steps) => steps.map((s) => ({ id: newId(), text: s.text, don
 export function copyTask(t, id, date) {
   const task = must(t, id);
   const column = t.get('columns', task.columnId);
-  const columnId = column && column.role !== 'done' ? column.id : todoColumn(t).id;
+  const columnId = column && !(date && isLater(task)) && column.role !== 'done' ? column.id : todoColumn(t).id;
   const copy = addTask(t, {
     title: task.title.slice(0, TITLE_MAX), date, columnId,
     description: task.description, labels: [...task.labels], projectId: task.projectId,

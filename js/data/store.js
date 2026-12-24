@@ -1,4 +1,5 @@
 // التخزين المحلي. كل تعديل معاملة IndexedDB واحدة، ولا تتغير الذاكرة إلا بعد نجاحها.
+import { upgradeDatabase } from './upgrade.js';
 import { DEFAULT_COLUMNS, DEFAULT_PREFS, MEMORY_STORES, SCHEMA_VERSION, STORES } from '../core/schema.js';
 import { byTime, Mutation, revert, State } from '../core/state.js';
 
@@ -30,7 +31,11 @@ export class Store {
   async open() {
     this.db ??= await new Promise((resolve, reject) => {
       const req = indexedDB.open(this.name, SCHEMA_VERSION);
-      req.onupgradeneeded = () => {
+      req.onupgradeneeded = (event) => {
+        if (event.oldVersion === 1) {
+          upgradeDatabase(req.transaction);
+          return;
+        }
         const db = req.result;
         for (const store of STORES) if (!db.objectStoreNames.contains(store)) db.createObjectStore(store, { keyPath: 'id' });
         const events = req.transaction.objectStore('events');

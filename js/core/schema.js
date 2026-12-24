@@ -1,9 +1,9 @@
 // شكل البيانات وقيمها الافتراضية.
 import { tr } from './i18n.js';
 
-export const APP_VERSION = '2.0.0';
-export const SCHEMA_VERSION = 1;
-export const BACKUP_FORMAT = 1;
+export const APP_VERSION = '2.1.0';
+export const SCHEMA_VERSION = 2;
+export const BACKUP_FORMAT = 2;
 export const TITLE_MAX = 200;
 export const PIN_LIMIT = 3;
 
@@ -12,9 +12,12 @@ export const MEMORY_STORES = ['tasks', 'columns', 'labels', 'projects', 'series'
 export const STORES = [...MEMORY_STORES, 'events', 'images'];
 
 // القيم المسموحة بترتيب عرضها. أسماؤها في القاموس: color.mint و priority.high وهكذا.
+export const isHexColor = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 export const COLORS = ['mint', 'purple', 'amber', 'gray', 'red', 'brown', 'green', 'blue', 'pink', 'teal'];
 export const PRIORITIES = ['high', 'medium', 'low'];
 export const SORTS = ['manual', 'priority', 'due'];
+export const DENSITIES = ['compact', 'comfortable', 'spacious'];
+export const isLater = (task) => task?.columnId === 'later';
 export const THEMES = ['light', 'dark', 'system'];
 export const BACKGROUNDS = ['plain', 'dusk', 'forest', 'ocean', 'sand'];
 export const ACCENTS = ['mint', 'purple', 'amber', 'blue', 'pink'];
@@ -40,6 +43,7 @@ export const columnThen = ({ snapshot: s }) => columnName({ id: s.columnId, name
 export const DEFAULT_PREFS = {
   id: 'prefs',
   language: 'ar',       // ar | en | system
+  density: null,
   theme: 'dark',        // dark | light | system
   background: 'plain',  // plain | dusk | forest | sand | ocean
   accent: 'mint',

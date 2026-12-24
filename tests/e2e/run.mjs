@@ -11,7 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const GROUPS = ['basics', 'drag', 'organize', 'data', 'i18n', 'offline', 'layout'].filter((g) => existsSync(join(here, `${g}.mjs`)));
+const GROUPS = ['basics', 'drag', 'organize', 'data', 'i18n', 'offline', 'upgrade', 'layout'].filter((g) => existsSync(join(here, `${g}.mjs`)));
 const load = async (group) => (await import(`./${group}.mjs`)).default;
 
 if (process.argv[2] === '--worker') {

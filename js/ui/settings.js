@@ -11,7 +11,7 @@ import { saved, swatches } from './commands.js';
 import { checkForUpdate, installApp } from './pwa.js';
 import { confirmPersist, downloadLegacy, exportBackup, importFile, legacyDialog } from './transfer.js';
 
-const LOOK = ['theme', 'background', 'accent', 'dayView'];
+const LOOK = ['density', 'theme', 'background', 'accent', 'dayView'];
 const pref = (fields) => app.run((t) => setPrefs(t, fields));
 
 /* ---------- اللغة والمظهر ---------- */
@@ -29,9 +29,16 @@ const THEME_CARDS = [
   { value: 'system', mark: () => icon('device'), name: () => tr('settings.themeSystem') },
 ];
 
+const preview = (size) => () => h('span.density-preview', { class: size }, h('i'), h('i'), h('i'));
+const DENSITY_CARDS = [
+  { value: 'compact', mark: preview('compact'), name: () => tr('settings.compact') },
+  { value: 'comfortable', mark: preview('comfortable'), name: () => tr('settings.comfortable') },
+  { value: 'spacious', mark: preview('spacious'), name: () => tr('settings.spacious') },
+];
+
 const choices = (key, label, cards) => h('fieldset.choices', { 'data-key': `pick-${key}` }, h('legend', label),
   h('div.choice-row', cards.map(({ value, mark, name }) => h('label.choice', { 'data-key': value },
-    h('input', { type: 'radio', name: `pref-${key}`, value, checked: app.prefs[key] === value, 'data-focus': `${key}-${value}`, onChange: () => pref({ [key]: value }) }),
+    h('input', { type: 'radio', name: `pref-${key}`, value, checked: (key === 'density' ? document.documentElement.dataset.density : app.prefs[key]) === value, 'data-focus': `${key}-${value}`, onChange: () => pref({ [key]: value }) }),
     h('span.choice-mark', { 'aria-hidden': 'true' }, mark()), h('span.choice-name', name()), icon('check', 'choice-tick')))));
 
 const setting = (label, control) => h('div.setting', h('span', label), control);
@@ -44,6 +51,7 @@ function lookSection(prefs) {
     h('small', { 'data-key': 'language-note' }, prefs.language === 'system' ? tr('settings.languageNow', { language: NATIVE[language()] }) : tr('settings.languageNote')),
     choices('theme', tr('settings.theme'), THEME_CARDS),
     prefs.theme === 'system' && h('small', { 'data-key': 'theme-note' }, tr('settings.themeNow', { theme: tr(theme === 'light' ? 'settings.themeLight' : 'settings.themeDark') })),
+    choices('density', tr('settings.density'), DENSITY_CARDS),
     setting(tr('settings.accent'), swatches(ACCENTS, prefs.accent, (accent) => pref({ accent }), { label: tr('settings.accent') })),
     setting(tr('settings.background'), swatches(BACKGROUNDS, prefs.background, (background) => pref({ background }), { label: tr('settings.background'), names: 'background' })),
     setting(views, h('div.seg', { role: 'group', 'aria-label': views }, ['board', 'list'].map((k) =>

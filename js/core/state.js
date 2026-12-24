@@ -6,6 +6,8 @@ import { toKey } from './dates.js';
 const same = (a, b) => a === b || JSON.stringify(a) === JSON.stringify(b);
 /** ترتيب الأحداث زمنياً، وأحداث العملية الواحدة حسب تسلسلها. */
 export const byTime = (a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : (a.seq ?? 0) - (b.seq ?? 0));
+const taskBucket = (x) => x.date ?? (x.columnId === 'later' ? 'later' : 'inbox');
+
 export const occurrenceKey = (seriesId, date) => `${seriesId}@${date}`;
 
 export class State {
@@ -39,7 +41,7 @@ export class State {
 
   #track(name, rec, add) {
     if (name === 'tasks') {
-      this.#index(this.byDate, rec.date ?? 'inbox', rec.id, add);
+      this.#index(this.byDate, taskBucket(rec), rec.id, add);
       if (rec.seriesId) {
         const key = occurrenceKey(rec.seriesId, rec.seriesDate);
         if (add) this.byOccurrence.set(key, rec.id);
@@ -121,7 +123,7 @@ export class Mutation {
   tasksOn(date) {
     const out = this.state.tasksOn(date).filter((t) => !this.changes.has(this.#key('tasks', t.id)));
     for (const { store, after } of this.changes.values()) {
-      if (store === 'tasks' && after && after.date === date) out.push(after);
+      if (store === 'tasks' && after && taskBucket(after) === (date ?? 'inbox')) out.push(after);
     }
     return out;
   }
