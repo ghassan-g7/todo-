@@ -12,7 +12,7 @@ const walk = (dir) => readdirSync(join(root, dir), { withFileTypes: true })
   .flatMap((e) => (e.isDirectory() ? walk(`${dir}/${e.name}`) : [`${dir}/${e.name}`]));
 
 const files = [
-  'index.html', 'manifest.json', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png',
+  'index.html', 'manifest.json', 'mahami-cards-180.png', 'mahami-cards-192.png', 'mahami-cards-512.png', 'mahami-cards-512-maskable.png',
   ...walk('css'), ...walk('fonts').filter((f) => f.endsWith('.woff2')), ...walk('js'),
 ].sort();
 

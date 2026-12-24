@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { answer, assert, at, board, btn, card, cardMenu, choose, dayCell, DESIGN, disk, drag, eq, goDay, heading, inside, OUT, pick, press, quickAdd, ready, reload, saved, saves, say, seed, settle, titles, toastDo, toasts, topDialog, TUE, until, WED } from './lib.mjs';
 import { ROOT, serve } from './server.mjs';
 
-const SITE = ['index.html', 'manifest.json', 'service-worker.js', 'icon-180.png', 'icon-192.png', 'icon-512.png', 'icon-512-maskable.png', 'css', 'fonts', 'js', 'tools'];
+const SITE = ['index.html', 'manifest.json', 'service-worker.js', 'mahami-cards-180.png', 'mahami-cards-192.png', 'mahami-cards-512.png', 'mahami-cards-512-maskable.png', 'css', 'fonts', 'js', 'tools'];
 const RELEASED = '40745a3b819af2acb09abe2e5519ffcedf0e60e9'; // الإصدار المنشور قبل V2
 const folder = (name) => { const dir = join(OUT, 'sites', `${name}-${process.pid}`); rmSync(dir, { recursive: true, force: true }); mkdirSync(dir, { recursive: true }); return dir; };
 
