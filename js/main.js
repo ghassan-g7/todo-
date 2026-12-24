@@ -52,7 +52,7 @@ function topbar() {
   const extra = ['inbox', 'stats', 'trash'].includes(ui.view);
   return h('header.topbar',
     h('button.brand', { type: 'button', 'aria-label': tr('nav.home'), onClick: () => { app.go('board'); app.selectDate(toKey()); } },
-      h('span.logo', { 'aria-hidden': 'true' }, icon('check')), h('span.wordmark', tr('app.name'))),
+      h('img.logo', { src: 'icon-192.png?v=cards', alt: '', 'aria-hidden': 'true' }), h('span.wordmark', tr('app.name'))),
     h('nav.tabs', { 'aria-label': tr('nav.main') }, tab('board'), tab('calendar'), tab('archive'),
       h('button.tab.more', { type: 'button', 'aria-haspopup': 'menu', 'data-focus': 'more', 'aria-current': extra ? 'page' : null, onClick: openMore }, extra ? viewName(ui.view) : tr('nav.more'), icon('down'))),
     h('div.top-actions',
@@ -268,7 +268,7 @@ function readFailure(error, raw) {
 
 async function systemNotify(title, body) {
   if (!app.prefs.systemNotifications || !('Notification' in window) || Notification.permission !== 'granted') return;
-  const options = { body, lang: language(), dir: direction(), icon: 'icon-192.png', tag: `${title}${body}` };
+  const options = { body, lang: language(), dir: direction(), icon: 'icon-192.png?v=cards', tag: `${title}${body}` };
   try {
     const reg = await navigator.serviceWorker?.getRegistration();
     if (reg) await reg.showNotification(title, options); else new Notification(title, options);

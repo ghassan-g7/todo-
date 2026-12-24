@@ -1,16 +1,16 @@
 // عامل الخدمة: نسخة كاملة من ملفات التطبيق لكل إصدار.
 // القائمة والبصمات أدناه يولّدها tools/precache.mjs؛ لا تعدّلها يدوياً.
 /* precache:start */
-const VERSION = '51c967150003';
+const VERSION = 'b5bb77661678';
 const ASSETS = {
-  "css/app.css": "sha256-+dTLmrX14p4qqQ5fOTezjefhDfHHv/rJgSeFLrtwX6c=",
+  "css/app.css": "sha256-jo9brVYD6V1Ur4siv1wbaSCO6kLr4ZB3ncO5LJi0KJ4=",
   "fonts/readex-pro-arabic.woff2": "sha256-tYFbccSOUTteZesoHdU+XWpVbW2sURpdLNANYohQ1cQ=",
   "fonts/readex-pro-latin.woff2": "sha256-cHTuuYeiU0kGntXHhOIEkEuSj0yHjpw8iNY2wBCBrlI=",
-  "icon-180.png": "sha256-XfMH/zQbCbwGP5sxDSPFsxwxMIB6BnwFTa+HK9d1uAE=",
-  "icon-192.png": "sha256-kimopDkRjMwVi/YJGqLV7fsvIDzH2O8MwaQ0aUoGNxs=",
-  "icon-512-maskable.png": "sha256-33Me/wDMGllUbOK3+n3M9YnZWRDo6uYYZ/+OUYQwN5A=",
-  "icon-512.png": "sha256-1WmlPA9ZKo2Ko/WIKJ/dlH505kujJjMa32ofPy9LKao=",
-  "index.html": "sha256-KuGcylPWXOcoO/KsGnSz4OZZkfxyRwiLLcCTM86Rekc=",
+  "icon-180.png": "sha256-Tw7k6svpmSxAm9q8ctKcnlv1PWxoWeC3isSicZ9cqaY=",
+  "icon-192.png": "sha256-xadQeGDajtp1TQgH8bGBLKGc2nH516FVZbM460/2y5I=",
+  "icon-512-maskable.png": "sha256-xPPOkbuSMUb0NXDxUhgZwuuT5W5xW0jApxJCTqBQ74E=",
+  "icon-512.png": "sha256-9vvGDkT8rK2zeN4K/eI1SoAYmCCq6hWqId/i6uxZXG0=",
+  "index.html": "sha256-CIUdxwggeABnuQCCyhtoqPCCgaGpwFQrKk4UzN3C2Wk=",
   "js/app/columns.js": "sha256-HD6LTxuGLxg6wKU9omCZDrMpS/DrA6ylxSUkrL1rToY=",
   "js/app/focus.js": "sha256-lI1Kng5gv1n33lbFxH1XSKoDMDT6OCkKuD0+hzvF6hQ=",
   "js/app/organize.js": "sha256-DKvDVkOqz/Nv1PI4GD2d/RMa/hdQMABqQxlSr7oxxLM=",
@@ -34,7 +34,7 @@ const ASSETS = {
   "js/data/upgrade.js": "sha256-vonpTasYM6k9EsRdBzgQjKKC/1j4IFxGYRLrkSGGONU=",
   "js/i18n/ar.js": "sha256-kMUgoAxqJpb7MaurfzQ/z2FNb1Isw3NxF38iVOji5wc=",
   "js/i18n/en.js": "sha256-G+Kv9g3byqLRNhKabu5DCSxeI0JDDHafZopScAhh3vU=",
-  "js/main.js": "sha256-tY1mvWCdWy8oYZF3gPZJVitD8rsmWvFo8e6Rne0sUFk=",
+  "js/main.js": "sha256-pkCK8AqZPqXEjEGs9fkgS7YgycK7AixSGIpFgdhZNbU=",
   "js/ui/commands.js": "sha256-geVsAj1O/hqsj5eCUKUE+9EYbJW/zJbRGhMbCO6e7FA=",
   "js/ui/ctx.js": "sha256-oRd70YwkhTqDX1v7o0mz2ucYYuwV34XAfrZXZrBmYDo=",
   "js/ui/datepicker.js": "sha256-kf0heCR3OTaFQsL+wpaI6RaCNWkedkjP1d303mtRva8=",
@@ -53,7 +53,7 @@ const ASSETS = {
   "js/ui/views/search.js": "sha256-SZFONXcG+EDs8qqUSSZBhWX+KhE4BGNigo8mt7rgAns=",
   "js/ui/views/stats.js": "sha256-O83XZ3VSRfPrI5CloBkeBPqMpao7cB4d69wY0s7jXc8=",
   "js/ui/views/stored.js": "sha256-8e8LgJHTgINq5fTX1uCGChwoUaAjThcCtHVAXz16huA=",
-  "manifest.json": "sha256-UYYuEk3ZJi43LeF4d+qCjTn7xI6aoYmObPnhEGzFW3s="
+  "manifest.json": "sha256-qmFiC1jDqLPeiOq/LGTE2qQs8IXpmKzYt4ZOFYw6LUI="
 };
 /* precache:end */
 
