@@ -35,7 +35,7 @@ function week() {
   const { ui, state } = app;
   const today = toKey();
   return h('div.agenda', { 'data-key': 'agenda' }, weekOf(ui.date).map((key) => {
-    const lanes = board(state, key).filter((l) => l.tasks.length);
+    const lanes = board(state, key).filter((l) => l.column.id !== 'later' && l.tasks.length);
     const { total, done } = daySummary(state, key);
     return h('section.agenda-day', { 'data-key': key, class: [key === ui.date && 'on', key === today && 'is-today'] },
       h('header',

@@ -104,21 +104,24 @@ app.render = () => {
 };
 app.renderStage = () => document.querySelectorAll('.stages > span').forEach((n, i) => n.classList.toggle('on', i === ui.stage));
 
+const narrowScreen = matchMedia('(max-width: 51.25em)');
+narrowScreen.addEventListener('change', () => app.render());
 const systemLight = matchMedia('(prefers-color-scheme: light)');
 systemLight.addEventListener('change', () => app.render());
 window.addEventListener('languagechange', () => app.render());
 
 /** اللغة والمظهر من التفضيلات. تعيد دالة تكمل تبديل اللغة بعد الرسم، إن تبدّلت. */
 function applyLook() {
-  const { language: chosen, theme, background, accent } = app.prefs;
+  const { language: chosen, theme, background, accent, density } = app.prefs;
   const mode = theme === 'system' ? (systemLight.matches ? 'light' : 'dark') : theme;
   const el = document.documentElement;
   el.dataset.theme = mode;
+  el.dataset.density = density ?? (narrowScreen.matches ? 'comfortable' : 'compact');
   setMeta('theme-color', mode === 'light' ? '#f3f5f9' : '#10121b');
   el.dataset.bg = background;
   el.dataset.accent = accent;
   // نسخة يقرؤها boot.js قبل أول رسم
-  try { localStorage.setItem(LOOK_KEY, JSON.stringify({ language: chosen, theme, background, accent })); } catch { /* التفضيلات محفوظة في قاعدة البيانات */ }
+  try { localStorage.setItem(LOOK_KEY, JSON.stringify({ language: chosen, theme, background, accent, density })); } catch { /* التفضيلات محفوظة في قاعدة البيانات */ }
   return applyLanguage(resolveLanguage(chosen));
 }
 

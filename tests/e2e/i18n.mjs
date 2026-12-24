@@ -78,6 +78,8 @@ async function tour(page, lang, { rows, ...names }) {
   // أيام أخرى، وسجل الحركة، والحالة الفارغة
   await hush(page);
   await step('card.toDate', rows[0].title); await pick(page, WED);
+  eq((await saved(page, rows[0].title))[0].columnId, 'todo');
+  await step('card.toDate', rows[2].title); await pick(page, WED);
   await page.locator('.moved-head').click(); await settle(page);
   await goDay(page, '2026-11-12');
   await goDay(page, TUE);
@@ -86,8 +88,8 @@ async function tour(page, lang, { rows, ...names }) {
   await column('lane.copy');
   await column('sort.due', 'todo');
   await column('lane.collapse', 'todo');
-  await column('lane.delete');
-  assert.match(await topDialog(page).textContent(), new RegExp(t('column.later')));
+  await column('lane.delete', 'doing');
+  assert.match(await topDialog(page).textContent(), new RegExp(t('column.doing')));
   await answer(page, t('common.cancel'));
   // خطأ إدخال، وحذف نهائي، وتصدير، وملف مرفوض، ومعاينة استعادة
   await page.locator('[data-focus="add-doing"]').click(); await page.keyboard.press('Enter'); await saves(page); await page.keyboard.press('Escape');
@@ -464,7 +466,7 @@ export default {
     await choosePref(page, 'language', 'en'); await choosePref(page, 'theme', 'light');
     const text = await download(page, () => btn(page, 'Download backup').click());
     const file = JSON.parse(text);
-    eq([file.format, file.data.meta.find((m) => m.id === 'prefs').language, file.data.columns.map((c) => c.name).sort()], [1, 'en', ['لاحقًا', 'للإنجاز', 'قيد التنفيذ', 'منجزة'].sort()], 'الصيغة نفسها، والأسماء المدمجة كما هي في المحفوظ');
+    eq([file.format, file.data.meta.find((m) => m.id === 'prefs').language, file.data.columns.map((c) => c.name).sort()], [2, 'en', ['لاحقًا', 'للإنجاز', 'قيد التنفيذ', 'منجزة'].sort()], 'صيغة القائمة المشتركة، والأسماء المدمجة كما هي في المحفوظ');
     const replace = async (p, lang, data) => {
       const t = say(lang);
       await restore(p, data);

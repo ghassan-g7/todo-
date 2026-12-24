@@ -199,12 +199,13 @@ test('النسخة الاحتياطية تحفظ اللغة، والنسخ ال�
   const prefs = (data) => data.meta.find((x) => x.id === 'prefs');
   const write = (fields) => { const file = buildBackup({ ...m.dump(), meta: [{ ...DEFAULT_PREFS, ...fields }] }); return JSON.stringify(file); };
   const file = JSON.parse(write({ language: 'en', theme: 'system' }));
-  assert.equal(file.format, 1, 'الصيغة نفسها، فيقرؤها الإصدار السابق أيضًا');
+  assert.equal(file.format, 2);
   const { data } = parseBackup(JSON.stringify(file));
   assert.deepEqual([prefs(data).language, prefs(data).theme], ['en', 'system']);
   assert.equal(prefs(keepLanguage(data, 'ar')).language, 'en', 'لغة الملف محفوظة فيه');
   // ملف أُنشئ قبل اختيار اللغة: تبقى اللغة الحالية ويُستعاد المظهر
   const old = JSON.parse(write({ theme: 'light', accent: 'pink' }));
+  old.format = 1;
   delete old.data.meta[0].language;
   const restored = keepLanguage(parseBackup(JSON.stringify(old)).data, 'en');
   assert.deepEqual([prefs(restored).language, prefs(restored).theme, prefs(restored).accent], ['en', 'light', 'pink']);

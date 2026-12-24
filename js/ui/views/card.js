@@ -69,7 +69,7 @@ export function card(task, { draggable = true, where = null, select = null } = {
   h('div.card-main',
     select
       ? h('label.check', h('input', { type: 'checkbox', 'aria-label': tr('common.selectItem', { title: task.title }), checked: select.has(task.id), onChange: () => { if (!select.delete(task.id)) select.add(task.id); app.render(); } }))
-      : task.date && checkButton(task, done),
+      : task.columnId && checkButton(task, done),
     h('div.card-body',
       h('button.card-title', { type: 'button', 'data-focus': `card-${task.id}`, dir: 'auto', onClick: () => openDetails(task.id) }, task.title),
       (task.labels.length > 0 || project) && h('div.tags', tags(task), project && h('span.tag.project', { 'data-color': project.color }, h('bdi', project.name))),

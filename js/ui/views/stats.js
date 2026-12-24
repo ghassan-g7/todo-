@@ -68,7 +68,7 @@ export function statsView() {
   const metrics = {
     completed: [tr('stats.completed'), num(s.completed.length), 'check', s.completed.map((x) => row(x.id, x.title, longDate(x.completedOn), x.id)), tr('stats.noneCompleted')],
     remaining: [tr('stats.remaining'), num(s.remaining.length), 'clock', s.remaining.map((x) => row(x.id, x.title, place(x), x.id)), tr('stats.noneRemaining')],
-    moved: [tr('stats.moved'), num(s.moved.length), 'forward', s.moved.map((ev) => row(ev.id, ev.snapshot.title, tr('stats.movedRow', { from: shortDate(ev.from.date), to: shortDate(ev.to.date) }), ev.taskId)), tr('stats.noneMoved')],
+    moved: [tr('stats.moved'), num(s.moved.length), 'forward', s.moved.map((ev) => row(ev.id, ev.snapshot.title, tr('stats.movedRow', { from: shortDate(ev.from.date), to: ev.to.date ? shortDate(ev.to.date) : columnName(state.columns.get('later')) }), ev.taskId)), tr('stats.noneMoved')],
     focus: [tr('focus.time'), duration(s.focusSeconds / 60), 'timer', s.focus.map((f) => row(f.taskId, f.title, duration(f.seconds / 60), f.taskId)), tr('stats.noneFocus')],
   };
   const [name, , , rows, none] = metrics[metric];

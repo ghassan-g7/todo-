@@ -113,7 +113,7 @@ export default {
     await cardMenu(page, 'كتابة التقرير', 'حفظ كقالب');
     await answer(page, 'حفظ');
     await drag(page, card(page, 'تصميم الواجهة'), page.locator(`[data-drop-day="${WED}"]`));
-    await cardMenu(page, 'ترتيب الملفات', 'تثبيت ضمن أهم ثلاث');
+    await cardMenu(page, 'كتابة التقرير', 'تثبيت ضمن أهم ثلاث');
     await cardMenu(page, 'إرسال البريد', 'أرشفة');
     await cardMenu(page, 'شراء دفتر جديد', 'نقل إلى السلة');
     await cardMenu(page, 'كتابة التقرير', 'بدء جلسة تركيز');

@@ -77,7 +77,7 @@ function moved() {
         h('span.moved-title', { dir: 'auto' }, ev.snapshot.title),
         h('span.moved-state', h('span.dot', { 'data-color': ev.snapshot.color ?? 'gray' }), h('bdi', columnThen(ev)),
           ev.snapshot.steps && ` · ${ratio(...ev.snapshot.steps)}`),
-        h('span.moved-to', tr('day.movedTo', { date: longDate(ev.to.date) })),
+        h('span.moved-to', tr('day.movedTo', { date: ev.to.date ? longDate(ev.to.date) : columnName(state.columns.get('later')) })),
         task && h('button.link-btn', { type: 'button', onClick: () => cmd.showTask(ev.taskId) }, tr('day.movedShow')));
     })));
 }
@@ -114,6 +114,7 @@ function laneHead(column, total, shown) {
   return h('header.lane-head',
     h('span.status', { 'data-color': column.color, 'data-role': column.role }, column.role === 'done' && icon('check')),
     h('h2', h('bdi', columnName(column))),
+    column.id === 'later' && h('span.global-mark', { role: 'img', title: tr('lane.global'), 'aria-label': tr('lane.global') }, '∞'),
     h('span.count', { 'aria-label': count(total, 'task') }, shown === total ? num(total) : ratio(shown, total)),
     h('button.icon-btn.lane-menu', { type: 'button', 'aria-haspopup': 'menu', 'data-focus': `lane-${column.id}`, 'aria-label': tr('lane.options', { column: columnName(column) }), onClick: (e) => cmd.columnMenu(column.id, e.currentTarget) }, icon('more')));
 }
@@ -151,9 +152,9 @@ function listView(lanes, everything) {
   const shown = lanes.flatMap((l) => l.tasks);
   const select = ui.selecting;
   const picked = select ? shown.filter((x) => select.has(x.id)) : [];
-  const target = select ? picked : shown;
+  const target = select ? picked : shown.filter((x) => x.date);
   const { date } = ui;
-  const act = (verb) => tx(`list.${verb}.${select ? 'picked' : ui.listFilter}`, { tasks: () => count(target.length, 'task'), date: () => shortDate(date) });
+  const act = (verb) => tx(`list.${verb}.${select ? 'picked' : ui.listFilter}`, { tasks: () => count(verb === 'move' ? target.filter((x) => x.date && !isDone(state, x)).length : target.length, 'task'), date: () => shortDate(date) });
   return h('div.list-view', { 'data-key': 'list', 'data-scroll': 'y' },
     h('div.list-bar',
       h('div.seg', { role: 'group', 'aria-label': tr('list.filter') }, LIST_FILTERS.map((k) =>
@@ -163,7 +164,7 @@ function listView(lanes, everything) {
         shown.length > 0 && h('button.btn.small', { type: 'button', 'aria-pressed': String(!!select), 'data-focus': 'select', onClick: () => { ui.selecting = select ? null : new Set(); app.render(); } }, tr(select ? 'list.selectEnd' : 'list.select')),
         select && h('button.btn.small', { type: 'button', onClick: () => { ui.selecting = new Set(picked.length === shown.length ? [] : shown.map((x) => x.id)); app.render(); } }, tr(picked.length === shown.length ? 'list.selectNone' : 'common.selectAll')),
         h('button.btn.small', { type: 'button', 'aria-haspopup': 'menu', 'data-focus': 'bulk', disabled: !target.length, onClick: (e) => openMenu(e.currentTarget, [
-          { label: act('move'), icon: 'forward', disabled: !target.some((x) => !isDone(state, x)), run: () => bulkMove(target) },
+          { label: act('move'), icon: 'forward', disabled: !target.some((x) => x.date && !isDone(state, x)), run: () => bulkMove(target.filter((x) => x.date)) },
           { label: act('archive'), icon: 'archive', run: async () => { await cmd.archive(target.map((x) => x.id)); ui.selecting = null; app.render(); } },
           { label: act('trash'), icon: 'trash', danger: true, run: async () => { await cmd.trash(target.map((x) => x.id)); ui.selecting = null; app.render(); } },
         ], { title: tx('list.bulk') }) }, select ? tr('list.bulkOn', { n: num(picked.length) }) : tr('list.bulk')))),
@@ -186,7 +187,7 @@ export function dayView() {
   const { ui, state, prefs } = app;
   const list = prefs.dayView === 'list';
   const lanes = board(state, ui.date, cmd.visible);
-  const all = dayTasks(state, ui.date);
+  const all = [...dayTasks(state, ui.date), ...dayTasks(state, 'later')];
   const shown = lanes.reduce((n, l) => n + l.tasks.length, 0);
   const filtered = filterCount(ui.filters) > 0;
   const notes = [pins(), moved()].filter(Boolean);
