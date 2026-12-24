@@ -1,6 +1,6 @@
-# Mahami 2.1 · Local review
+# Mahami 2.1 · Release
 
-Branch `feature/mahami-display-density` from `74b92ba`. This is a local candidate. Production remains on V2. The V2 notes below are historical, including the old deployment and rollback procedure.
+Branch `feature/mahami-display-density` from `74b92ba`. Approved for release to tasks.g7logic.com. Offline bundle 51c967150003. The V2 notes below are historical, including the old deployment and rollback procedure.
 
 ## Display and scheduling
 
@@ -9,6 +9,8 @@ Branch `feature/mahami-display-density` from `74b92ba`. This is a local candidat
 - The stable column ID `later` identifies the global list even when renamed. A task with a null date and this column lives in the shared backlog. A null date and null column still mean Inbox. Other tasks keep a board date. The board and grouped list include the backlog once. Day totals, calendar, daily rollover and automatic day-wide bulk actions exclude it. An explicit selection can archive or trash global cards. Daily pins are removed when a card leaves the day.
 - Moving to a daily column schedules the task on the viewed day. Dropping on a date schedules in To do (or the first available open daily column). A dated copy is independent. Completing from Later places the card on the selected day and preserves the existing statistics rule of counting actual completion time. Reopening that card restores Later. Undo restores the previous state. New recurring series need a date. A moved occurrence keeps its series ID and original occurrence date. Future scheduled occurrences of an old Later series use the daily To do fallback.
 - The Later column cannot be deleted. A renamed or collapsed column retains its properties. Existing sort options still work.
+
+- Column menu → Change color offers a palette, a custom color and a per-column reset. Confirm with Save. Column colors apply to every date in both board and grouped list views. Backups accept six-digit hex values for columns.
 
 ## Upgrade and recovery
 

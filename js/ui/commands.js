@@ -3,6 +3,7 @@ import { addDays, toKey, weekOf } from '../core/dates.js';
 import { parts, tr, tx } from '../core/i18n.js';
 import { byRank } from '../core/rank.js';
 import { count, dayName, duration, longDate, num, shortDate } from '../core/text.js';
+import { DEFAULT_COLUMNS, isHexColor } from '../core/schema.js';
 import { COLORS, columnName, isLive, NO_FILTERS, SORTS } from './exports.js';
 import { board, columns, dayTasks, filterCount, isDone, matcher, pinsOn, stats, steps } from '../core/query.js';
 import * as T from '../app/tasks.js';
@@ -362,9 +363,30 @@ export const swatches = (keys, chosen, onPick, { label = null, names = 'color' }
     });
   }));
 
-const pickColor = (title, value) => openDialog({
-  title, className: 'ask', render: (d) => swatches(COLORS, value, (k) => d.close(k)),
-}).closed;
+function pickColor(column) {
+  const initial = DEFAULT_COLUMNS.find((c) => c.id === column.id)?.color ?? 'blue';
+  let choice = column.color;
+  const select = (d, color) => { choice = color; d.refresh(); };
+  return openDialog({
+    title: tx('lane.colorTitle'), className: 'column-color',
+    render: (d) => {
+      const value = isHexColor(choice) ? choice : getComputedStyle(document.documentElement).getPropertyValue('--' + choice).trim();
+      return [
+        h('div.color-preview', { 'data-color': choice },
+          h('span.status', { 'data-color': choice, 'data-role': column.role }, column.role === 'done' && icon('check')),
+          h('bdi', columnName(column))),
+        swatches(COLORS, choice, (color) => select(d, color), { label: tr('lane.colorTitle') }),
+        h('label.custom-color', tr('lane.customColor'), h('bdi', value.toUpperCase()),
+          h('input', { type: 'color', value, 'aria-label': tr('lane.customColor'), onInput: (e) => select(d, e.target.value) })),
+        h('button.btn', { type: 'button', disabled: choice === initial, onClick: () => select(d, initial) }, tr('lane.resetColor')),
+      ];
+    },
+    footer: (d) => [
+      h('button.btn', { type: 'button', onClick: () => d.dismiss() }, tr('common.cancel')),
+      h('button.btn.primary.push', { type: 'button', onClick: () => d.close(choice) }, tr('common.save')),
+    ],
+  }).closed;
+}
 
 export function columnMenu(columnId, anchor) {
   const { state, ui, run } = app;
@@ -380,7 +402,7 @@ export function columnMenu(columnId, anchor) {
       const name = await promptText({ title: tx('lane.renameTitle'), label: tx('lane.name'), value: columnName(column) });
       if (name) await run((t) => C.renameColumn(t, columnId, name));
     } },
-    { label: tx('lane.color'), dot: column.color, run: async () => { const color = await pickColor(tx('lane.colorTitle'), column.color); if (color) await set({ color }); } },
+    { label: tx('lane.color'), dot: column.color, run: async () => { const color = await pickColor(column); if (color && color !== column.color) await set({ color }); } },
     { label: tx(column.collapsed ? 'lane.expand' : 'lane.collapse'), icon: 'collapse', run: () => set({ collapsed: !column.collapsed }) },
     { label: tx('lane.earlier'), icon: 'prev', disabled: i === 0, run: () => run((t) => C.shiftColumn(t, columnId, -1)) },
     { label: tx('lane.later'), icon: 'next', disabled: i === all.length - 1, run: () => run((t) => C.shiftColumn(t, columnId, 1)) },

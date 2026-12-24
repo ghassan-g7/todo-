@@ -12,6 +12,7 @@ export const MEMORY_STORES = ['tasks', 'columns', 'labels', 'projects', 'series'
 export const STORES = [...MEMORY_STORES, 'events', 'images'];
 
 // القيم المسموحة بترتيب عرضها. أسماؤها في القاموس: color.mint و priority.high وهكذا.
+export const isHexColor = (v) => typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v);
 export const COLORS = ['mint', 'purple', 'amber', 'gray', 'red', 'brown', 'green', 'blue', 'pink', 'teal'];
 export const PRIORITIES = ['high', 'medium', 'low'];
 export const SORTS = ['manual', 'priority', 'due'];

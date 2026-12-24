@@ -1,5 +1,7 @@
 // أدوات DOM صغيرة. النصوص تُضاف دائماً كعقد نصية، فلا يُنفَّذ أي محتوى يكتبه المستخدم.
 
+import { isHexColor } from '../core/schema.js';
+
 function dispatch(e) { return this.__on?.[e.type]?.call(this, e); }
 
 const PROPS = new Set(['value', 'checked', 'disabled', 'hidden', 'readOnly', 'selected', 'indeterminate']);
@@ -35,6 +37,18 @@ export function h(spec, props, ...children) {
       if (key === 'hidden') el.toggleAttribute('hidden', true);
     } else {
       el.setAttribute(key, value === true ? '' : value);
+    }
+  }
+  const color = props['data-color'];
+  if (isHexColor(color)) {
+    el.style.setProperty('--c', color);
+    if (el.classList.contains('status')) {
+      const linear = color.slice(1).match(/../g).map((v) => {
+        const c = parseInt(v, 16) / 255;
+        return c <= .04045 ? c / 12.92 : ((c + .055) / 1.055) ** 2.4;
+      });
+      const [r, g, b] = linear;
+      el.style.color = .2126 * r + .7152 * g + .0722 * b > .179 ? '#000' : '#fff';
     }
   }
   return el;

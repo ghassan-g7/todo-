@@ -4,7 +4,7 @@ import { hash } from '../core/ids.js';
 import { isRank } from '../core/rank.js';
 import { LANGUAGES, tx } from '../core/i18n.js';
 import { upgradeLater } from './upgrade.js';
-import { DENSITIES, ACCENTS, APP_VERSION, BACKGROUNDS, BACKUP_FORMAT, COLORS, DEFAULT_PREFS, emptyTask, isLive, PIN_LIMIT, PRIORITIES, safeUrl, SORTS, STORES, THEMES, UserError } from '../core/schema.js';
+import { isHexColor, DENSITIES, ACCENTS, APP_VERSION, BACKGROUNDS, BACKUP_FORMAT, COLORS, DEFAULT_PREFS, emptyTask, isLive, PIN_LIMIT, PRIORITIES, safeUrl, SORTS, STORES, THEMES, UserError } from '../core/schema.js';
 
 export const MAX_BACKUP_MB = 300;
 
@@ -83,7 +83,7 @@ const SHAPES = {
     seriesId: orNull(isId), seriesDate: orNull(isKey), archivedAt: orNull(isIso), deletedAt: orNull(isIso), rev: Number.isInteger,
   },
   columns: {
-    name: str(200), role: (v) => ['later', 'todo', 'doing', 'done', 'custom'].includes(v), color, rank: isRank,
+    name: str(200), role: (v) => ['later', 'todo', 'doing', 'done', 'custom'].includes(v), color: (v) => color(v) || isHexColor(v), rank: isRank,
     collapsed: bool, sort: (v) => SORTS.includes(v), renamed: orNull(bool),
   },
   labels: tag,

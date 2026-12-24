@@ -258,6 +258,8 @@ export default {
   'lane.renameTitle': 'إعادة تسمية العمود',
   'lane.name': 'اسم العمود',
   'lane.color': 'تغيير اللون',
+  'lane.customColor': 'لون مخصص',
+  'lane.resetColor': 'استعادة اللون الافتراضي',
   'lane.colorTitle': 'لون العمود',
   'lane.collapse': 'طي العمود',
   'lane.expand': 'توسيع العمود',

@@ -258,6 +258,8 @@ export default {
   'lane.renameTitle': 'Rename column',
   'lane.name': 'Column name',
   'lane.color': 'Change color',
+  'lane.customColor': 'Custom color',
+  'lane.resetColor': 'Reset to default color',
   'lane.colorTitle': 'Column color',
   'lane.collapse': 'Collapse column',
   'lane.expand': 'Expand column',

@@ -131,12 +131,12 @@ function boardView(lanes, empty) {
     },
   }, lanes.map(({ column, tasks, total }) => {
     if (column.collapsed) {
-      return h('section.lane.collapsed', { 'data-key': `lane-${column.id}`, 'data-lane': column.id, 'aria-label': columnName(column) },
+      return h('section.lane.collapsed', { 'data-key': `lane-${column.id}`, 'data-lane': column.id, 'data-color': column.color, 'aria-label': columnName(column) },
         h('button.lane-open', { type: 'button', 'aria-label': tr('lane.expandItem', { column: columnName(column), tasks: count(total, 'task') }), onClick: () => app.run((t) => styleColumn(t, column.id, { collapsed: false })) },
           h('span.status', { 'data-color': column.color, 'data-role': column.role }, column.role === 'done' && icon('check')),
           h('span.count', num(total)), h('span.lane-vertical', h('bdi', columnName(column)))));
     }
-    return h('section.lane', { 'data-key': `lane-${column.id}`, 'data-lane': column.id, 'data-role': column.role, 'aria-label': tr('lane.label', { column: columnName(column), tasks: count(total, 'task') }) },
+    return h('section.lane', { 'data-key': `lane-${column.id}`, 'data-lane': column.id, 'data-color': column.color, 'data-role': column.role, 'aria-label': tr('lane.label', { column: columnName(column), tasks: count(total, 'task') }) },
       laneHead(column, total, tasks.length),
       h('div.lane-list', { 'data-list': column.id, 'data-scroll': 'y' },
         tasks.map((x) => card(x)),
@@ -169,7 +169,7 @@ function listView(lanes, everything) {
           { label: act('trash'), icon: 'trash', danger: true, run: async () => { await cmd.trash(target.map((x) => x.id)); ui.selecting = null; app.render(); } },
         ], { title: tx('list.bulk') }) }, select ? tr('list.bulkOn', { n: num(picked.length) }) : tr('list.bulk')))),
     lanes.filter((l) => l.tasks.length || (ui.listFilter === 'all' && !select)).map(({ column, tasks, total }) =>
-      h('section.group', { 'data-key': `group-${column.id}`, 'data-lane': column.id, 'aria-label': columnName(column) },
+      h('section.group', { 'data-key': `group-${column.id}`, 'data-lane': column.id, 'data-color': column.color, 'aria-label': columnName(column) },
         laneHead(column, total, tasks.length),
         h('div.group-list', { 'data-list': column.id }, tasks.map((x) => card(x, { select }))),
         !select && ui.listFilter !== 'done' && (ui.quick?.columnId === column.id ? quickForm(column.id) : column.role !== 'done' && addButton(column)))));
