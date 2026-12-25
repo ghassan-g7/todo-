@@ -1,11 +1,11 @@
 // المهام المتكررة: توليد محلي بهوية ثابتة (السلسلة + التاريخ الأصلي).
 import { addDays, diffDays } from '../core/dates.js';
 import { newId } from '../core/ids.js';
-import { occursOn, occurrencesBetween, matches } from '../core/recurrence.js';
+import { occursOn, occurrencesBetween, matches, segmentOn, slotNumber, positiveWhole } from '../core/recurrence.js';
 import { occurrenceKey } from '../core/state.js';
 import { emptyTask, UserError } from '../core/schema.js';
 import { rankBetween } from '../core/rank.js';
-import { lane, todoColumn, trashTasks } from './tasks.js';
+import { lane, todoColumn, trashTasks, placeTask } from './tasks.js';
 
 const CATCH_UP_DAYS = 400;
 const SHARED = ['title', 'description', 'labels', 'projectId', 'priority', 'estimate', 'links', 'cover', 'reminder'];
@@ -22,19 +22,35 @@ export function seriesFields(task, columnId = null) {
 const dueFor = (fields, date) => (fields.due ? { date: addDays(date, fields.due.offset), time: fields.due.time } : null);
 
 export function checkRule(rule, start) {
+  if (rule.interval != null && (rule.freq !== 'daily' || !positiveWhole(rule.interval))) throw new UserError('error.interval');
+  if (rule.count != null && (!positiveWhole(rule.count) || rule.end)) throw new UserError('error.repeatCount');
   if (rule.freq === 'weekly' && !rule.weekdays?.length) throw new UserError('error.repeatDays');
   if (rule.end && rule.end < start) throw new UserError('error.repeatEnd');
   return rule;
 }
 
+// The editor works relative to the selected occurrence, not the original series.
+export function ruleForTask(series, date) {
+  const seg = segmentOn(series, date);
+  if (!seg?.rule) return null;
+  const rule = { ...seg.rule };
+  if (rule.count) rule.count = Math.max(1, rule.count - slotNumber(rule, seg.from, date) + 1);
+  return rule;
+}
+
+function targetColumn(t, id) {
+  const c = t.get('columns', id);
+  return c && c.id !== 'later' && c.role !== 'done' ? c : todoColumn(t);
+}
+
 /** يحوّل مهمة قائمة إلى أول نسخة في سلسلة جديدة. */
-export function startSeries(t, task, rule) {
+export function startSeries(t, task, rule, targetId = task.columnId) {
   if (!task.date) throw new UserError('error.repeatNeedsDay');
   checkRule(rule, task.date);
-  const role = t.get('columns', task.columnId)?.role;
+  const target = targetColumn(t, targetId);
   const series = t.put('series', {
     id: newId(), createdAt: t.iso, skipped: [], through: task.date,
-    segments: [{ from: task.date, rule, fields: seriesFields(task, role === 'done' ? null : task.columnId) }],
+    segments: [{ from: task.date, rule, fields: seriesFields(task, target.id) }],
   });
   t.patch('tasks', task.id, { seriesId: series.id, seriesDate: task.date });
   return series;
@@ -43,8 +59,7 @@ export function startSeries(t, task, rule) {
 function spawn(t, series, date) {
   const seg = series.segments.filter((s) => s.from <= date).at(-1);
   const { columnId, checklist, due, ...fields } = seg.fields;
-  const wanted = t.get('columns', columnId);
-  const column = wanted && wanted.id !== 'later' && wanted.role !== 'done' ? wanted : todoColumn(t);
+  const column = targetColumn(t, columnId);
   const task = t.put('tasks', {
     ...emptyTask(), ...fields,
     id: occurrenceKey(series.id, date),
@@ -92,17 +107,26 @@ const later = (t, seriesId, from, exceptId) => t.all('tasks').filter((x) =>
   && !x.deletedAt && !x.archivedAt && t.get('columns', x.columnId)?.role !== 'done');
 
 /** «هذه وما بعدها»: مقطع جديد ابتداءً من النسخة المحددة. الماضي والمنجز لا يتغيران. */
-export function editSeriesFrom(t, task, rule) {
-  checkRule(rule, task.date ?? task.seriesDate);
+export function editSeriesFrom(t, task, rule, targetId = null, { keepDetails = false } = {}) {
+  checkRule(rule, task.seriesDate);
   const series = t.get('series', task.seriesId);
   const from = task.seriesDate;
-  const fields = seriesFields({ ...task, date: task.date ?? task.seriesDate }, series.segments.at(-1).fields?.columnId ?? null);
+  const previous = segmentOn(series, from);
+  const target = targetColumn(t, targetId ?? previous?.fields?.columnId);
+  const fields = keepDetails && previous?.fields
+    ? { ...previous.fields, columnId: target.id }
+    : seriesFields({ ...task, date: task.date ?? from }, target.id);
   t.patch('series', series.id, {
     segments: [...series.segments.filter((s) => s.from < from), { from, rule, fields }],
   });
   for (const other of later(t, series.id, from, task.id)) {
     const moved = other.date !== other.seriesDate;
     if (!moved && !matches(rule, from, other.seriesDate)) { t.delete('tasks', other.id); continue; }
+    const oldColumn = targetColumn(t, segmentOn(series, other.seriesDate)?.fields?.columnId);
+    if (!moved && other.columnId === oldColumn.id && target.id !== oldColumn.id) {
+      placeTask(t, other.id, { columnId: target.id });
+    }
+    if (keepDetails) continue;
     const known = new Map(other.checklist.map((s) => [s.text, s]));
     const { columnId, checklist, due, ...shared } = fields;
     t.patch('tasks', other.id, {

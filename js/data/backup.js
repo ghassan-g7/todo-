@@ -1,5 +1,6 @@
 // النسخ الاحتياطي: تصدير كامل، وفحص صارم قبل أي كتابة، ودمج لا يستبدل بصمت.
 import { isKey, isTime } from '../core/dates.js';
+import { positiveWhole } from '../core/recurrence.js';
 import { hash } from '../core/ids.js';
 import { isRank } from '../core/rank.js';
 import { LANGUAGES, tx } from '../core/i18n.js';
@@ -58,6 +59,8 @@ const list = (test, max) => (v) => Array.isArray(v) && v.length <= max && v.ever
 const bool = (v) => typeof v === 'boolean';
 const color = (v) => COLORS.includes(v);
 const isRule = (r) => isObj(r) && ['daily', 'weekly', 'monthly'].includes(r.freq) && orNull(isKey)(r.end)
+  && (r.interval == null || (r.freq === 'daily' && positiveWhole(r.interval)))
+  && (r.count == null || (!r.end && positiveWhole(r.count)))
   && (r.freq !== 'weekly' || (list((d) => Number.isInteger(d) && d >= 0 && d <= 6, 7)(r.weekdays) && r.weekdays.length > 0))
   && (r.freq !== 'monthly' || (Number.isInteger(r.monthDay) && r.monthDay >= 1 && r.monthDay <= 31));
 const isLink = (l) => isObj(l) && isId(l.id) && str(300)(l.label ?? '') && str(4000)(l.url) && safeUrl(l.url) === l.url;
@@ -91,7 +94,7 @@ const SHAPES = {
   series: {
     skipped: list(isKey, 100000), through: orNull(isKey),
     segments: (v) => Array.isArray(v) && v.length > 0 && v.every((s, i) => isObj(s) && isKey(s.from)
-      && (i === 0 || v[i - 1].from < s.from) && ((s.rule === null && s.fields === null) || (isRule(s.rule) && isFields(s.fields)))),
+      && (i === 0 || v[i - 1].from < s.from) && ((s.rule === null && s.fields === null) || (isRule(s.rule) && isFields(s.fields) && orNull(isId)(s.fields.columnId)))),
   },
   templates: { name: str(20000), fields: isFields },
   days: { id: isKey, pins: list(isId, PIN_LIMIT) },

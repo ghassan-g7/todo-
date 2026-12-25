@@ -9,10 +9,10 @@ import { rollover } from '../../app/tasks.js';
 import { columnName, columnThen } from '../exports.js';
 import { app } from '../ctx.js';
 import { fit, h, icon } from '../dom.js';
-import { openMenu } from '../overlay.js';
+import { openMenu, toast } from '../overlay.js';
 import { pickDate } from '../datepicker.js';
 import * as cmd from '../commands.js';
-import { openDetails } from '../details.js';
+import { newTask, openDetails } from '../details.js';
 import { filterDialog } from './search.js';
 import { card } from './card.js';
 
@@ -84,19 +84,36 @@ function moved() {
 
 function quickForm(columnId) {
   const { ui } = app;
+  const quick = ui.quick;
+  const templates = [...app.state.templates.values()];
+  const selected = app.state.templates.get(quick.templateId);
   const submit = (e) => {
     e.preventDefault();
-    cmd.addFrom(e.currentTarget.querySelector('input'), { date: ui.date, columnId });
+    cmd.addFrom(e.currentTarget.querySelector('input'), { date: ui.date, columnId, templateId: selected?.id });
   };
   const close = () => { ui.quick = null; app.savePlace(); app.render(); document.querySelector(`[data-focus="add-${CSS.escape(columnId)}"]`)?.focus(); };
   return h('form.quick', { 'data-key': `quick-${columnId}`, onSubmit: submit },
     h('input.quick-input', {
-      type: 'text', value: ui.quick.text, maxlength: 200, placeholder: tr('new.title'), 'aria-label': tr('new.quickLabel', { column: columnName(app.state.columns.get(columnId)) }),
+      type: 'text', value: ui.quick.text, maxlength: 200, placeholder: selected?.fields.title || tr('new.title'), 'aria-label': tr('new.quickLabel', { column: columnName(app.state.columns.get(columnId)) }),
       autocomplete: 'off', enterkeyhint: 'done', dir: 'auto',
       onInput: (e) => { if (ui.quick) { ui.quick.text = e.target.value; app.savePlace(); } },
       onKeydown: (e) => { if (e.key === 'Escape') { e.preventDefault(); close(); } },
-      onBlur: () => setTimeout(() => { if (ui.quick?.columnId === columnId && !ui.quick.text.trim() && !document.activeElement?.closest('.quick') && document.hasFocus()) { ui.quick = null; app.render(); } }, 150),
+      onBlur: () => setTimeout(() => { if (ui.quick?.columnId === columnId && !ui.quick.text.trim() && !ui.quick.templateId && !document.activeElement?.closest('.quick, dialog') && document.hasFocus()) { ui.quick = null; app.render(); } }, 150),
     }),
+    h('div.quick-options',
+      templates.length ? h('label.quick-template', icon('template'), h('select', {
+        'aria-label': tr('new.fromTemplate'), value: selected?.id ?? '',
+        onChange: (e) => {
+          quick.templateId = e.target.value || null;
+          app.savePlace(); app.render();
+          e.target.form?.querySelector('input')?.focus();
+        },
+      }, h('option', { value: '' }, tr('new.fromTemplate')),
+      templates.map((tpl) => h('option', { value: tpl.id }, tpl.name))))
+        : h('button.btn.quick-empty', { type: 'button', onClick: () => toast(tx('settings.noTemplates'), { key: 'no-templates' }) },
+          icon('template'), tr('new.fromTemplate')),
+      columnId !== 'later' && h('button.btn.quick-repeat', { type: 'button', onClick: () => newTask({ quick }) },
+        icon('repeat'), tr('task.repeat'))),
     h('div.quick-row', h('button.btn.primary', { type: 'submit' }, tr('common.add')), h('button.btn', { type: 'button', onClick: close }, tr('common.cancel'))));
 }
 

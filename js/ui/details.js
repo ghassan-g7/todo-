@@ -7,8 +7,8 @@ import { brief, byName, dayNames, digits, duration, hourText, latinDigits, longD
 import { safeUrl, UserError } from '../core/schema.js';
 import { columns, focusSecondsFor, isDone } from '../core/query.js';
 import { placeTask, updateTask } from '../app/tasks.js';
-import { saveTag, useTemplate, templateFields } from '../app/organize.js';
-import { checkRule, editSeriesFrom, startSeries, stopSeriesFrom } from '../app/series.js';
+import { saveTag } from '../app/organize.js';
+import { checkRule, ruleForTask, editSeriesFrom, startSeries, stopSeriesFrom } from '../app/series.js';
 import { prepareImage } from '../data/images.js';
 import { COLORS, columnName, columnThen, PRIORITIES } from './exports.js';
 import { app } from './ctx.js';
@@ -22,10 +22,11 @@ const FIELDS = ['title', 'description', 'priority', 'labels', 'projectId', 'due'
 const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 const pickFields = (task) => structuredClone(Object.fromEntries(FIELDS.map((k) => [k, task[k] ?? null])));
 
-const ruleOf = (task) => {
-  const series = task.seriesId && app.state.series.get(task.seriesId);
-  return series ? segmentOn(series, task.seriesDate)?.rule ?? null : null;
-};
+const repeatColumns = () => columns(app.state).filter((c) => c.role !== 'done' && c.id !== 'later');
+function repeatTarget(wanted) {
+  const targets = repeatColumns();
+  return targets.find((c) => c.id === wanted)?.id ?? targets.find((c) => c.id === 'todo')?.id ?? targets[0]?.id;
+}
 
 /* ---------- المسودات ---------- */
 
@@ -115,16 +116,40 @@ function tagPicker(store, selected, onToggle, refresh) {
     h('button.chip', { type: 'button', 'data-key': 'new', 'aria-label': tr(store === 'labels' ? 'tag.newLabel' : 'tag.newProject'), onClick: create }, icon('plus'), tr('tag.new')));
 }
 
-function repeatFields(rule, date, setRule) {
-  const base = date ?? toKey();
+function repeatFields(rule, date, target, setRule) {
+  if (!date) return section('repeat', tr('task.repeat'), h('small', tr('task.repeatNeedsDay')));
+  const chosen = repeatTarget(target);
+  const targets = repeatColumns();
+  const invalidInterval = rule?.freq === 'daily' && (rule.interval ?? 1) < 1;
+  const invalidCount = rule?.count != null && rule.count < 1;
+  const invalidDays = rule?.freq === 'weekly' && !rule.weekdays.length;
+  const invalidEnd = rule?.end && rule.end < date;
+  const mode = rule?.count != null ? 'count' : rule?.end ? 'date' : 'never';
+  const numberField = (key, label) => h('label.field.repeat-number', { 'data-key': key },
+    h('span', tr(label)), h('input', {
+      type: 'text', inputmode: 'numeric', dir: 'ltr', autocomplete: 'off',
+      value: rule[key] === 0 ? '' : digits(rule[key] ?? 1),
+      'aria-invalid': String(rule[key] === 0),
+      onInput: (e) => {
+        const value = latinDigits(e.target.value.trim());
+        const n = /^\d+$/.test(value) ? Number(value) : 0;
+        setRule({ ...rule, [key]: Number.isSafeInteger(n) ? n : 0 });
+      },
+    }));
+  const pickEnd = async () => {
+    const day = await pickDate({ title: tx('repeat.end'), value: rule.end ?? date, clear: tx('repeat.noEnd') });
+    if (day !== undefined) setRule({ ...rule, end: day, count: null });
+  };
   const make = (freq) => ({
     freq, end: rule?.end ?? null,
-    ...(freq === 'weekly' && { weekdays: rule?.weekdays ?? [weekday(base)] }),
-    ...(freq === 'monthly' && { monthDay: rule?.monthDay ?? Number(base.slice(8)) }),
+    ...(rule?.count != null && { count: rule.count }),
+    ...(freq === 'daily' && rule?.interval != null && { interval: rule.interval }),
+    ...(freq === 'weekly' && { weekdays: rule?.weekdays ?? [weekday(date)] }),
+    ...(freq === 'monthly' && { monthDay: rule?.monthDay ?? Number(date.slice(8)) }),
   });
-  return [
-    h('div.seg', { role: 'group', 'aria-label': tr('repeat.pattern') }, [null, 'daily', 'weekly', 'monthly'].map((k) =>
-      h('button', { type: 'button', 'aria-pressed': String((rule?.freq ?? null) === k), onClick: () => setRule(k ? make(k) : null) }, tr(`repeat.${k ?? 'off'}`)))),
+  return section('repeat', tr('task.repeat'),
+    h('div.seg.repeat-tabs', { role: 'group', 'aria-label': tr('repeat.pattern') }, [null, 'daily', 'weekly', 'monthly'].map((k) =>
+      h('button', { type: 'button', 'aria-pressed': String((rule?.freq ?? null) === k), onClick: () => { if (k !== (rule?.freq ?? null)) setRule(k ? make(k) : null); } }, tr(`repeat.${k ?? 'off'}`)))),
     rule?.freq === 'weekly' && h('div.chips', { role: 'group', 'aria-label': tr('repeat.days') }, dayNames().map((name, i) => h('button.chip', {
       type: 'button', 'aria-pressed': String(rule.weekdays.includes(i)),
       onClick: () => setRule({ ...rule, weekdays: rule.weekdays.includes(i) ? rule.weekdays.filter((d) => d !== i) : [...rule.weekdays, i].sort() }),
@@ -133,11 +158,26 @@ function repeatFields(rule, date, setRule) {
       h('select', { value: String(rule.monthDay), onChange: (e) => setRule({ ...rule, monthDay: Number(e.target.value) }) },
         Array.from({ length: 31 }, (_, i) => h('option', { value: String(i + 1), selected: i + 1 === rule.monthDay }, num(i + 1)))),
       rule.monthDay > 28 && h('small', tr('repeat.shortMonths'))),
-    rule && h('div.field-row',
-      h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: tx('repeat.end'), value: rule.end, clear: tx('repeat.noEnd') }); if (k !== undefined) setRule({ ...rule, end: k }); } },
-        icon('calendar'), h('span', tr('repeat.ends')), h('strong', rule.end ? longDate(rule.end) : tr('repeat.noEnd'))),
-      h('small', ruleText(rule))),
-  ];
+    rule && h('div.repeat-options',
+      rule.freq === 'daily' && numberField('interval', 'repeat.interval'),
+      h('label.field', h('span', tr('repeat.column')),
+        h('select', { value: chosen, onChange: (e) => setRule(rule, e.target.value) },
+          targets.map((c) => h('option', { value: c.id }, columnName(c))))),
+      h('label.field', h('span', tr('repeat.end')),
+        h('select', { value: mode, onChange: (e) => {
+          const next = e.target.value;
+          if (next === 'date') { e.target.value = mode; pickEnd(); }
+          else setRule({ ...rule, end: null, count: next === 'count' ? 5 : null });
+        } }, h('option', { value: 'never' }, tr('repeat.noEnd')),
+        h('option', { value: 'count' }, tr('repeat.byCount')),
+        h('option', { value: 'date' }, tr('repeat.byDate')))),
+      mode === 'count' && numberField('count', 'repeat.count'),
+      mode === 'date' && h('button.field-btn.repeat-date', { type: 'button', onClick: pickEnd },
+        icon('calendar'), h('span', tr('repeat.ends')), h('strong', longDate(rule.end)))),
+    rule && h('small.repeat-note', { 'aria-live': 'polite', role: (invalidInterval || invalidCount || invalidDays || invalidEnd) ? 'alert' : null },
+      invalidInterval ? tr('error.interval') : invalidCount ? tr('error.repeatCount')
+        : invalidDays ? tr('error.repeatDays') : invalidEnd ? tr('error.repeatEnd')
+          : [ruleText(rule), mode === 'count' && tr('repeat.includesFirst')]));
 }
 
 const eventText = (e) => {
@@ -157,7 +197,10 @@ export async function openDetails(id, { restore = null } = {}) {
   if (!base) return;
   const original = restore?.base ?? pickFields(base);
   const draft = restore?.draft ?? pickFields(base);
-  const baseRule = ruleOf(base);
+  const series = base.seriesId && app.state.series.get(base.seriesId);
+  const baseRule = series ? ruleForTask(series, base.seriesDate) : null;
+  const baseColumn = baseRule ? repeatTarget(segmentOn(series, base.seriesDate).fields.columnId) : null;
+  let repeatColumn = restore?.repeatColumn ?? baseColumn;
   let rule = restore ? restore.rule : structuredClone(baseRule);
   let image = null;       // صورة جديدة بانتظار الحفظ
   let imageUrl = null;
@@ -165,18 +208,19 @@ export async function openDetails(id, { restore = null } = {}) {
   let linkText = '';
   let d;
 
-  const dirty = () => image !== null || FIELDS.some((k) => !same(draft[k], original[k])) || !same(rule, baseRule);
-  const touch = () => { if (dirty()) keepDraft({ id, base: original, draft, rule }); else dropDraft(); };
+  const targetChanged = () => !!rule && !!baseRule && repeatTarget(repeatColumn) !== baseColumn;
+  const dirty = () => targetChanged() || image !== null || FIELDS.some((k) => !same(draft[k], original[k])) || !same(rule, baseRule);
+  const touch = () => { if (dirty()) keepDraft({ id, base: original, draft, rule, repeatColumn }); else dropDraft(); };
   const set = (k, v) => { draft[k] = v; touch(); d.refresh(); };
   const task = () => app.state.tasks.get(id);
 
   const save = async () => {
     if (!draft.title.trim()) { toast(tx('error.title'), { kind: 'error' }); d.el.querySelector('.title-input').focus(); return false; }
-    if (rule) { try { checkRule(rule, draft.date ?? base.seriesDate ?? toKey()); } catch (e) { toast(() => e.message, { kind: 'error' }); return false; } }
+    if (rule) { try { checkRule(rule, (baseRule ? base.seriesDate : draft.date) ?? toKey()); } catch (e) { toast(() => e.message, { kind: 'error' }); return false; } }
     if (!dirty()) return true;
 
     draft.checklist = draft.checklist.map((s) => ({ ...s, text: s.text.trim() })).filter((s) => s.text);
-    const ruleChanged = !same(rule, baseRule);
+    const ruleChanged = targetChanged() || !same(rule, baseRule);
     const shared = FIELDS.some((k) => !['date', 'columnId'].includes(k) && !same(draft[k], original[k]));
     let scope = 'one';
     if (baseRule && ruleChanged) scope = 'rest';
@@ -204,9 +248,9 @@ export async function openDetails(id, { restore = null } = {}) {
           placeTask(t, id, { date: draft.date, columnId: draft.columnId ?? undefined });
         }
         const saved = t.get('tasks', id);
-        if (!baseRule && rule) startSeries(t, saved, rule);
+        if (!baseRule && rule) startSeries(t, saved, rule, repeatColumn ?? saved.columnId);
         else if (baseRule && !rule) stopSeriesFrom(t, saved);
-        else if (baseRule && scope === 'rest') editSeriesFrom(t, saved, rule);
+        else if (baseRule && scope === 'rest') editSeriesFrom(t, saved, rule, repeatColumn, { keepDetails: !shared });
       }, {
         onSuccess: () => { ok = true; dropDraft(); announce(tr('task.saved')); if (image && !dropImage) app.images.put(image); },
         onUserError: async (e) => {
@@ -303,6 +347,7 @@ export async function openDetails(id, { restore = null } = {}) {
         h('div.field-row',
           now.columnId && h('label.field.inline', h('span', tr('task.column')), h('select', { value: draft.columnId, onChange: (e) => {
             draft.date = e.target.value === 'later' ? null : draft.date ?? app.ui.date;
+            if (!draft.date && !baseRule) rule = null;
             set('columnId', e.target.value);
           } },
             columns(app.state).map((c) => h('option', { value: c.id, selected: c.id === draft.columnId }, columnName(c))))),
@@ -330,7 +375,11 @@ export async function openDetails(id, { restore = null } = {}) {
             onInput: (e) => { const n = parseInt(latinDigits(e.target.value).replace(/\D/g, ''), 10); draft.estimate = n > 0 ? n : null; touch(); },
             onBlur: () => d.refresh(),
           }))), focus > 0 && h('small', tr('task.focusTotal', { time: duration(focus / 60) }))),
-        section('repeat', tr('task.repeat'), draft.date || rule ? repeatFields(rule, draft.date, (r) => { rule = r; touch(); d.refresh(); }) : h('small', tr('task.repeatNeedsDay'))),
+        repeatFields(rule, baseRule ? base.seriesDate : draft.date, repeatColumn ?? draft.columnId, (r, target) => {
+          rule = r;
+          if (target) repeatColumn = target;
+          touch(); d.refresh();
+        }),
         section('link', tr('task.links'),
           h('ul.links', draft.links.map((l, i) => h('li', { 'data-key': l.id }, h('a', { href: l.url, target: '_blank', rel: 'noopener noreferrer' }, icon('link'), h('bdi', l.label || l.url)),
             iconButton('close', tr('task.linkRemove'), { onClick: () => { draft.links.splice(i, 1); touch(); d.refresh(); } })))),
@@ -377,34 +426,45 @@ export async function openDetails(id, { restore = null } = {}) {
 /* ---------- مهمة جديدة ---------- */
 
 /** الزر العام: يوضّح اليوم والعمود بوضوح قبل الإضافة. */
-export function newTask({ inbox = false, restore = null } = {}) {
+export function newTask({ inbox = false, restore = null, quick = null } = {}) {
   if (hasDialog()) return;
   const { state, ui } = app;
   const open = columns(state);
-  const draft = restore?.draft ?? { title: '', date: inbox || ui.view === 'inbox' ? null : ui.date, columnId: 'todo', templateId: null };
+  const draft = restore?.draft ?? {
+    title: quick?.text ?? '', date: inbox || ui.view === 'inbox' ? null : ui.date,
+    columnId: quick?.columnId ?? 'todo', templateId: quick?.templateId ?? null,
+    rule: quick ? { freq: 'daily', end: null } : null,
+  };
   if (!state.columns.has(draft.columnId)) draft.columnId = open.find((c) => c.role !== 'done' && c.id !== 'later').id;
   if (draft.date && !isKey(draft.date)) draft.date = ui.date;
-  const touch = () => (draft.title.trim() ? keepDraft({ id: null, draft }) : dropDraft());
+  if (draft.templateId && !state.templates.has(draft.templateId)) draft.templateId = null;
+  const touch = () => (draft.title.trim() || draft.templateId || draft.rule ? keepDraft({ id: null, draft }) : dropDraft());
   const templates = [...state.templates.values()];
   let busy = false;
 
   const submit = async (more) => {
     if (busy) return;
+    const error = d.el.querySelector('.repeat-note[role="alert"]');
+    if (error) {
+      error.scrollIntoView({ block: 'nearest' });
+      d.el.querySelector('[aria-invalid="true"]')?.focus();
+      return;
+    }
     busy = true;
     const where = { date: draft.date, columnId: draft.date ? draft.columnId : null };
+    const scheduled = draft.date && draft.columnId !== 'later';
     const finish = (value) => {
       dropDraft();
+      if (quick && app.ui.quick === quick) { app.ui.quick = null; app.savePlace(); app.render(); }
       d.close(true);
       if (more) openDetails(value.id);
       else if (value.date && value.date !== app.ui.date) toast(tx('new.addedTo', { day: () => cmd.nearDate(value.date) }), { actions: [{ label: tx('common.view'), run: () => cmd.showTask(value.id) }] });
     };
-    if (draft.templateId && !draft.title.trim()) {
-      await app.run((t) => useTemplate(t, draft.templateId, where), { onSuccess: ({ value }) => finish(value) });
-    } else {
-      const tpl = draft.templateId && app.state.templates.get(draft.templateId);
-      await cmd.quickAdd({ ...(tpl ? templateFields(tpl) : {}), title: draft.title, ...where }, { onSuccess: finish });
-    }
-    busy = false;
+    try {
+      await cmd.quickAdd({ ...where, title: draft.title, templateId: draft.templateId }, {
+        rule: scheduled ? draft.rule : null, repeatColumn: repeatTarget(draft.repeatColumn ?? draft.columnId), onSuccess: finish,
+      });
+    } finally { busy = false; }
   };
 
   const d = openDialog({
@@ -416,10 +476,15 @@ export function newTask({ inbox = false, restore = null } = {}) {
         ? parts('new.where', { date: h('strong', longDate(draft.date)), column: h('strong', h('bdi', columnName(app.state.columns.get(draft.columnId)))) })
         : parts('new.whereInbox', { inbox: h('strong', tr('nav.inbox')) })),
       h('div.field-row',
-        h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: tx('task.day'), value: draft.date, clear: tx('new.noDate') }); if (k !== undefined) { draft.date = k; if (draft.columnId === 'later') draft.columnId = 'todo'; touch(); api.refresh(); } } }, icon('calendar'), h('strong', draft.date && draft.columnId === 'later' ? tr('task.unscheduled') : draft.date ? longDate(draft.date) : tr('nav.inbox'))),
-        draft.date && h('label.field.inline', h('span', tr('task.column')), h('select', { value: draft.columnId, onChange: (e) => { draft.columnId = e.target.value; touch(); api.refresh(); } }, open.map((c) => h('option', { value: c.id, selected: c.id === draft.columnId }, columnName(c)))))),
+        h('button.field-btn', { type: 'button', onClick: async () => { const k = await pickDate({ title: tx('task.day'), value: draft.date, clear: tx('new.noDate') }); if (k !== undefined) { draft.date = k; if (!k) draft.rule = null; if (draft.columnId === 'later') draft.columnId = repeatTarget('todo'); touch(); api.refresh(); } } }, icon('calendar'), h('strong', draft.date && draft.columnId === 'later' ? tr('task.unscheduled') : draft.date ? longDate(draft.date) : tr('nav.inbox'))),
+        draft.date && h('label.field.inline', h('span', tr('task.column')), h('select', { value: draft.columnId, onChange: (e) => { draft.columnId = e.target.value; if (draft.columnId === 'later') draft.rule = null; touch(); api.refresh(); } }, open.map((c) => h('option', { value: c.id, selected: c.id === draft.columnId }, columnName(c)))))),
       templates.length > 0 && h('div.chips', { role: 'group', 'aria-label': tr('settings.templates') }, h('span.chips-label', icon('template'), tr('new.fromTemplate')),
-        templates.map((x) => h('button.chip', { type: 'button', 'data-key': x.id, 'aria-pressed': String(draft.templateId === x.id), onClick: () => { draft.templateId = draft.templateId === x.id ? null : x.id; api.refresh(); } }, h('bdi', x.name)))),
+        templates.map((x) => h('button.chip', { type: 'button', 'data-key': x.id, 'aria-pressed': String(draft.templateId === x.id), onClick: () => { draft.templateId = draft.templateId === x.id ? null : x.id; touch(); api.refresh(); } }, h('bdi', x.name)))),
+      repeatFields(draft.rule, draft.columnId === 'later' ? null : draft.date, draft.repeatColumn ?? draft.columnId, (rule, target) => {
+        draft.rule = rule;
+        if (target) draft.repeatColumn = target;
+        touch(); api.refresh();
+      }),
     ],
     footer: (api) => [
       h('button.btn.primary', { type: 'button', onClick: () => submit(false) }, tr('common.add')),
