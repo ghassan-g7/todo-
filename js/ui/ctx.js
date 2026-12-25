@@ -19,7 +19,7 @@ export const app = {
     find: { ...NO_FILTERS },
     findScope: 'all',
     listFilter: 'all',
-    quick: null,           // { columnId, text }
+    quick: null,           // { columnId, text, templateId? }
     selecting: null,       // Set
     movedOpen: false,
     calendarMonth: null,   // YYYY-MM-01

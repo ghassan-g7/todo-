@@ -168,7 +168,7 @@ app.selectDate = (key) => {
   ui.follow = key === toKey();
   if (changed) {
     ui.selecting = null;
-    if (!ui.quick?.text.trim()) ui.quick = null;
+    if (!ui.quick?.text.trim() && !ui.quick?.templateId) ui.quick = null;
     announce(longDate(key));
   }
   app.savePlace();
@@ -194,7 +194,7 @@ function restorePlace() {
     ui.view = place.view;
     ui.date = place.date;
     ui.follow = place.date === toKey();
-    if (place.quick?.text && app.state.columns.has(place.quick.columnId)) ui.quick = place.quick;
+    if ((place.quick?.text || app.state.templates.has(place.quick?.templateId)) && app.state.columns.has(place.quick.columnId)) ui.quick = place.quick;
   } catch { /* موضع غير صالح */ }
 }
 
@@ -305,7 +305,7 @@ async function checkReminders(returning) {
 }
 
 let knownDay = toKey();
-const editing = () => hasDialog() || isDragging() || !!ui.quick?.text.trim()
+const editing = () => hasDialog() || isDragging() || !!ui.quick?.text.trim() || !!ui.quick?.templateId
   || !!document.activeElement?.matches('input:not([type="checkbox"]), textarea, select');
 
 /** عند منتصف الليل: يتبدّل اليوم، ولا تُرحّل أي مهمة تلقائياً. */

@@ -9,7 +9,7 @@ import { board, columns, dayTasks, filterCount, isDone, matcher, pinsOn, stats, 
 import * as T from '../app/tasks.js';
 import * as C from '../app/columns.js';
 import * as S from '../app/series.js';
-import { saveTemplate, setPrefs } from '../app/organize.js';
+import { saveTemplate, setPrefs, useTemplate } from '../app/organize.js';
 import { activeSession, MAX_MINUTES, startFocus } from '../app/focus.js';
 import { app } from './ctx.js';
 import { h, icon, iconButton } from './dom.js';
@@ -74,8 +74,12 @@ export function clearFilters() {
 
 /* ---------- الإضافة ---------- */
 
-export async function quickAdd(fields, { onSuccess } = {}) {
-  await app.run((t) => T.addTask(t, fields), {
+export async function quickAdd({ templateId, ...fields }, { onSuccess, rule, repeatColumn } = {}) {
+  await app.run((t) => {
+    const task = templateId ? useTemplate(t, templateId, fields) : T.addTask(t, fields);
+    if (rule) S.startSeries(t, task, rule, repeatColumn);
+    return t.get('tasks', task.id);
+  }, {
     onSuccess: ({ value }) => {
       onSuccess?.(value);
       announce(value.date ? tr('new.addedDay', { title: value.title, day: near(value.date) }) : tr(value.columnId === 'later' ? 'new.addedLater' : 'new.addedInbox', { title: value.title }));
@@ -94,7 +98,8 @@ const adding = new WeakMap();
  */
 export async function addFrom(input, where) {
   const text = input.value;
-  if (!text.trim() && adding.get(input)) return;
+  if ((!text.trim() || where.templateId) && adding.get(input)) return;
+  const quick = app.ui.quick;
   const put = (value) => { input.value = value; input.dispatchEvent(new Event('input', { bubbles: true })); };
   let ok = false;
   put('');
@@ -102,6 +107,11 @@ export async function addFrom(input, where) {
   await quickAdd({ title: text, ...where }, {
     onSuccess: () => {
       ok = true;
+      if (where.templateId && app.ui.quick === quick && quick.templateId === where.templateId) {
+        quick.templateId = null;
+        app.savePlace();
+        app.render();
+      }
       if (input.value === text) put(''); // نجحت إعادة محاولة بعد عودة النص
       if (input.form?.contains(document.activeElement)) input.focus();
     },
@@ -194,7 +204,8 @@ export async function copyTo(id, target = null) {
   const date = target ?? await pickDate({ title: tx('card.copy'), value: x.date });
   if (!date) return;
   const series = x.seriesId && app.state.series.get(x.seriesId);
-  const rule = series?.segments.filter((s) => s.from <= x.seriesDate).at(-1)?.rule;
+  const segment = series?.segments.filter((s) => s.from <= x.seriesDate).at(-1);
+  const rule = segment?.rule;
   let repeat = false;
   if (rule) {
     const choice = await ask({
@@ -206,7 +217,7 @@ export async function copyTo(id, target = null) {
   }
   await app.run((t) => {
     const copy = T.copyTask(t, id, date);
-    if (repeat) S.startSeries(t, copy, { ...rule, end: rule.end && rule.end >= date ? rule.end : null });
+    if (repeat) S.startSeries(t, copy, { ...rule, end: rule.end && rule.end >= date ? rule.end : null }, segment.fields.columnId);
     return copy;
   }, { onSuccess: ({ value, op }) => saved(tx('move.copied', { day: near(date) }), op, [{ label: tx('common.view'), run: () => showTask(value.id) }]) });
 }

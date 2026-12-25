@@ -47,10 +47,10 @@ export const templateFields = ({ fields }) => ({
   checklist: (fields.checklist ?? []).map((text) => ({ id: newId(), text, done: false })),
 });
 
-export function useTemplate(t, templateId, { date, columnId }) {
+export function useTemplate(t, templateId, { date, columnId, title }) {
   const tpl = t.get('templates', templateId);
   if (!tpl) throw new UserError('error.templateGone');
-  return addTask(t, { ...templateFields(tpl), title: tpl.fields.title.slice(0, 200), date, columnId });
+  return addTask(t, { ...templateFields(tpl), title: title?.trim() || tpl.fields.title.slice(0, 200), date, columnId });
 }
 
 export const setPrefs = (t, fields) =>
